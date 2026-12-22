@@ -23,14 +23,6 @@ pi install npm:pi-sealant
 pi -e npm:pi-sealant
 ```
 
-From a local checkout:
-
-```sh
-pi install .
-# or try it once:
-pi -e ./index.ts
-```
-
 ## How it works
 
 The extension subscribes to these events:
@@ -107,7 +99,17 @@ These manual checks used betterleaks 2.0.3 and a dummy GitHub PAT, with Sealant
 disabled and the same `betterleaks redact --whole --no-color --replacement
 '[REDACTED]'` arguments as the extension.
 
-## Tests
+## Development
+
+To install from a local checkout:
+
+```sh
+pi install .
+# or try it once:
+pi -e ./index.ts
+```
+
+### Tests
 
 `npm test` (Node >= 22.6, needs `betterleaks` installed). The encoding
 observations above were manual checks and are not currently part of the
