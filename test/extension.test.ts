@@ -30,7 +30,7 @@ test("context hook redacts all message roles but leaves thinking alone", async (
     },
     { role: "bashExecution", command: "env", output: TOKEN },
   ];
-  const res = await handlers.context({ messages }, ctx);
+  const res = await handlers.context_with_system({ messages }, ctx);
   const json = JSON.stringify(res.messages);
   assert.equal(json.split(TOKEN).length - 1, 1); // only the thinking block keeps it
   assert.ok(res.messages[2].content[0].thinking.includes(TOKEN));
@@ -38,7 +38,7 @@ test("context hook redacts all message roles but leaves thinking alone", async (
 
 test("context hook returns nothing when there is nothing to redact", async () => {
   const { handlers, ctx } = await load();
-  const res = await handlers.context({ messages: [{ role: "user", content: "hi there" }] }, ctx);
+  const res = await handlers.context_with_system({ messages: [{ role: "user", content: "hi there" }] }, ctx);
   assert.equal(res, undefined);
 });
 
@@ -46,8 +46,79 @@ test("context hook blocks and never forwards originals when betterleaks fails", 
   const { handlers, ctx, calls } = await load();
   const path = process.env.PATH;
   process.env.PATH = "/nonexistent";
-  const res = await handlers.context({ messages: [{ role: "user", content: `x ${TOKEN}` }] }, ctx);
+  const res = await handlers.context_with_system({ messages: [{ role: "user", content: `x ${TOKEN}` }] }, ctx);
   process.env.PATH = path;
   assert.equal(calls.abort, 1);
   assert.ok(!JSON.stringify(res.messages).includes(TOKEN));
+});
+
+test("redacts the system prompt", async () => {
+  const { handlers, ctx } = await load();
+  const messages = [{ role: "system", content: `a ${TOKEN}`, sections: { agents: `b ${TOKEN}`, gone: null } }];
+  const res = await handlers.context_with_system({ messages }, ctx);
+  assert.ok(!JSON.stringify(res.messages).includes(TOKEN));
+});
+
+const preparation = () => {
+  const stored = { role: "user", content: `token ${TOKEN}` };
+  return {
+    stored,
+    preparation: {
+      messagesToSummarize: [stored],
+      turnPrefixMessages: [{ role: "toolResult", content: [{ type: "text", text: TOKEN }] }],
+      previousSummary: `earlier ${TOKEN}`,
+    },
+  };
+};
+
+test("compaction input is redacted without changing stored messages", async () => {
+  const { handlers, ctx } = await load();
+  const { stored, preparation: prep } = preparation();
+  assert.equal(await handlers.session_before_compact({ preparation: prep }, ctx), undefined);
+  assert.ok(!JSON.stringify(prep).includes(TOKEN));
+  assert.ok(stored.content.includes(TOKEN));
+});
+
+test("compaction is cancelled if the instructions contain a secret or the scan fails", async () => {
+  const { handlers, ctx } = await load();
+  const event = { preparation: preparation().preparation, customInstructions: `keep ${TOKEN}` };
+  assert.deepEqual(await handlers.session_before_compact(event, ctx), { cancel: true });
+
+  const path = process.env.PATH;
+  process.env.PATH = "/nonexistent";
+  const res = await handlers.session_before_compact(
+    { preparation: { messagesToSummarize: [{ role: "user", content: "unseen" }], turnPrefixMessages: [] } },
+    ctx,
+  );
+  process.env.PATH = path;
+  assert.deepEqual(res, { cancel: true });
+});
+
+test("branch summary input is redacted in the same array, stored entries unchanged", async () => {
+  const { handlers, ctx } = await load();
+  const stored = [
+    { type: "message", message: { role: "user", content: TOKEN } },
+    { type: "custom_message", content: TOKEN },
+    { type: "branch_summary", summary: TOKEN },
+    { type: "compaction", summary: TOKEN },
+    { type: "context_edit", replacement: { content: TOKEN } },
+    { type: "context_edit", replacement: null },
+  ];
+  const original = JSON.stringify(stored);
+  const entriesToSummarize = [...stored];
+  const prep = { userWantsSummary: true, entriesToSummarize, customInstructions: `focus ${TOKEN}` };
+  const res = await handlers.session_before_tree({ preparation: prep }, ctx);
+  assert.deepEqual(res, { customInstructions: "focus [REDACTED]" });
+  assert.ok(!JSON.stringify(entriesToSummarize).includes(TOKEN));
+  assert.equal(JSON.stringify(stored), original);
+});
+
+test("branch summary is cancelled if the scan fails", async () => {
+  const { handlers, ctx } = await load();
+  const path = process.env.PATH;
+  process.env.PATH = "/nonexistent";
+  const entriesToSummarize = [{ type: "branch_summary", summary: "unseen" }];
+  const res = await handlers.session_before_tree({ preparation: { userWantsSummary: true, entriesToSummarize } }, ctx);
+  process.env.PATH = path;
+  assert.deepEqual(res, { cancel: true });
 });

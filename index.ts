@@ -1,9 +1,10 @@
 /**
- * pi-sealant: a pi extension that redacts secrets from the conversation before
- * it is sent to the model. Scanning is done by betterleaks (see ./redact.ts).
+ * pi-sealant: a pi extension that redacts secrets from the system prompt and
+ * conversation before they are sent to the model. Scanning is done by
+ * betterleaks (see ./redact.ts).
  *
- * It fails closed: if a scan fails, the run is aborted and the original
- * messages are not sent.
+ * It fails closed: if a scan fails, the run, compaction or branch summary is
+ * cancelled and the original text is not sent.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createRedactor } from "./redact.ts";
@@ -44,6 +45,9 @@ function collect(msg: any, tasks: Task[]): void {
   };
 
   switch (msg?.role) {
+    case "system":
+      walk(msg.sections); // Named parts of the system prompt.
+    // falls through
     case "user":
     case "custom":
     case "toolResult":
@@ -64,10 +68,44 @@ function collect(msg: any, tasks: Task[]): void {
 }
 
 /**
+ * View a session entry as a message that collect() understands. Mutates the
+ * entry, so pass a clone.
+ */
+function asMessage(entry: any): any {
+  switch (entry.type) {
+    case "message":
+      return entry.message;
+    case "custom_message":
+      return Object.assign(entry, { role: "custom" });
+    case "branch_summary":
+    case "compaction":
+      return Object.assign(entry, { role: "branchSummary" });
+    case "context_edit":
+      return entry.replacement && Object.assign(entry.replacement, { role: "user" });
+  }
+}
+
+/**
  * Extension entry point: creates the redactor and registers the event handlers.
  */
 export default function (pi: ExtensionAPI) {
   const redactor = createRedactor();
+
+  // Redact the messages in place. Returns how many strings were changed.
+  const redactAll = async (messages: any[], signal?: AbortSignal) => {
+    const tasks: Task[] = [];
+    for (const m of messages) collect(m, tasks);
+    const results = await Promise.all(tasks.map((t) => redactor.redact(t.text, signal)));
+
+    let changed = 0;
+    tasks.forEach((t, i) => {
+      if (results[i] !== t.text) {
+        t.set(results[i]);
+        changed++;
+      }
+    });
+    return changed;
+  };
 
   // Test with a dummy string to check if betterleaks is available.
   pi.on("session_start", async (_event, ctx) => {
@@ -80,23 +118,11 @@ export default function (pi: ExtensionAPI) {
     }
   });
 
-  // Register for "context" events: they are fired before each model call, contain
-  // a deep copy of messages, and can modify them before they are sent to the model.
-  pi.on("context", async (event, ctx) => {
-    const tasks: Task[] = [];
-    for (const m of event.messages) collect(m, tasks);
-
+  // "context_with_system" is fired before each model call with a deep copy of the
+  // system prompt and messages, which can be modified before they are sent.
+  pi.on("context_with_system", async (event, ctx) => {
     try {
-      const results = await Promise.all(tasks.map((t) => redactor.redact(t.text, ctx.signal)));
-
-      // Count how many strings were changed.
-      let changed = 0;
-      tasks.forEach((t, i) => {
-        if (results[i] !== t.text) {
-          t.set(results[i]);
-          changed++;
-        }
-      });
+      const changed = await redactAll(event.messages, ctx.signal);
       ctx.ui.setStatus("sealant", changed > 0 ? `sealant: redacted ${changed} message part(s)` : "sealant: on");
 
       // Returning undefined leaves the context as it is.
@@ -106,17 +132,55 @@ export default function (pi: ExtensionAPI) {
       ctx.ui.notify(`sealant: request blocked: ${(e as Error).message}`, "error");
       ctx.abort();
 
-      // Just in case the abort doesn't work (it should), return a single message that will be sent
-      // instead of the original messages.
+      // Just in case the abort doesn't work (it should), these are sent instead
+      // of the original messages. Pi expects a system message first.
+      const timestamp = Date.now();
       return {
         messages: [
-          {
-            role: "user",
-            content: "[sealant: request blocked because secret scanning failed]",
-            timestamp: Date.now(),
-          },
+          { role: "system", content: "", timestamp },
+          { role: "user", content: "[sealant: request blocked because secret scanning failed]", timestamp },
         ],
       };
+    }
+  });
+
+  // Compaction and branch summaries call the model without the hook above, so
+  // their input is redacted here. Cancelling is the only way to fail closed: pi
+  // ignores errors thrown by handlers.
+  pi.on("session_before_compact", async (event, ctx) => {
+    try {
+      const prep = event.preparation;
+      // Clone, as these are the stored session messages.
+      prep.messagesToSummarize = structuredClone(prep.messagesToSummarize);
+      prep.turnPrefixMessages = structuredClone(prep.turnPrefixMessages);
+      const previous = { role: "compactionSummary", summary: prep.previousSummary };
+      const instructions = { role: "compactionSummary", summary: event.customInstructions };
+      await redactAll(
+        [...prep.messagesToSummarize, ...prep.turnPrefixMessages, previous, instructions],
+        event.signal,
+      );
+      // The /compact instructions cannot be replaced.
+      if (instructions.summary !== event.customInstructions) throw new Error("instructions contain a secret");
+      prep.previousSummary = previous.summary;
+    } catch (e) {
+      ctx.ui.notify(`sealant: compaction blocked: ${(e as Error).message}`, "error");
+      return { cancel: true };
+    }
+  });
+
+  pi.on("session_before_tree", async (event, ctx) => {
+    const prep = event.preparation;
+    if (!prep.userWantsSummary) return;
+    try {
+      const entries = structuredClone(prep.entriesToSummarize);
+      const instructions = { role: "compactionSummary", summary: prep.customInstructions };
+      await redactAll([...entries.map(asMessage), instructions], event.signal);
+      // Pi keeps a reference to this array, so replace its contents, not the array.
+      prep.entriesToSummarize.splice(0, entries.length, ...entries);
+      return { customInstructions: instructions.summary };
+    } catch (e) {
+      ctx.ui.notify(`sealant: branch summary blocked: ${(e as Error).message}`, "error");
+      return { cancel: true };
     }
   });
 }
