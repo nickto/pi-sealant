@@ -23,12 +23,12 @@ pi -e ./index.ts
 
 A `context` hook runs before every model request on a copy of the conversation.
 Text in user messages, tool results, assistant text and tool-call arguments,
-bash executions and summaries is piped through `betterleaks redact`. Nothing is
-cached, so the whole conversation is rescanned on every request and the delay
-grows with its length. The status line shows how many message parts were
-redacted.
+bash executions and summaries is piped through `betterleaks redact`. Results are
+cached in memory, so only text that has not been seen before is scanned on each
+request. The status line shows how many message parts were redacted.
 
 - **Fail closed:** if betterleaks is missing, times out or errors, the run is aborted and nothing is sent.
+- **Cache:** keyed by a SHA-256 of the text; original secrets are not stored in it and failed scans are not cached. It is never written to disk. Changes to the betterleaks config apply to already scanned text only after `/reload` or in a new session.
 - **Stored session is untouched:** only the outgoing request is redacted.
 - The replacement is a fixed `[REDACTED]`, so earlier messages stay byte-identical between turns (prompt cache friendly).
 

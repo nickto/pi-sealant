@@ -88,7 +88,7 @@ export default function (pi: ExtensionAPI) {
 
     try {
       const results = await Promise.all(tasks.map((t) => redactor.redact(t.text, ctx.signal)));
-      
+
       // Count how many strings were changed.
       let changed = 0;
       tasks.forEach((t, i) => {
@@ -106,7 +106,7 @@ export default function (pi: ExtensionAPI) {
       ctx.ui.notify(`sealant: request blocked: ${(e as Error).message}`, "error");
       ctx.abort();
 
-      // Just in case the abort doesn't work (it should), return a single message that will be sent 
+      // Just in case the abort doesn't work (it should), return a single message that will be sent
       // instead of the original messages.
       return {
         messages: [

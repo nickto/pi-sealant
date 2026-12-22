@@ -40,3 +40,20 @@ test("fails closed on non-zero exit (bad BETTERLEAKS_CONFIG)", async () => {
     delete process.env.BETTERLEAKS_CONFIG;
   }
 });
+
+test("caches results, so repeated text is not scanned again", async () => {
+  const r = createRedactor();
+  await r.redact(`cached ${TOKEN}`);
+  await r.redact("cached clean text");
+  const path = process.env.PATH;
+  process.env.PATH = "/nonexistent"; // any new scan would now fail
+  try {
+    assert.equal(await r.redact(`cached ${TOKEN}`), "cached [REDACTED]");
+    assert.equal(await r.redact("cached clean text"), "cached clean text");
+    await assert.rejects(() => r.redact("new text"), /betterleaks not found on PATH/);
+  } finally {
+    process.env.PATH = path;
+  }
+  // The failure above was not cached.
+  assert.equal(await r.redact("new text"), "new text");
+});
