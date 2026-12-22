@@ -135,3 +135,5 @@ pi -e ./index.ts
 `npm test` (Node >= 22.6, needs `betterleaks` installed). The encoding
 observations above were manual checks and are not currently part of the
 automated test suite.
+
+`npm run typecheck` checks the types against pi's (run `npm install` first).
