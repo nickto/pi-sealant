@@ -34,7 +34,8 @@ The extension subscribes to these events:
   - system prompt (including AGENTS.md)
   - user messages
   - tool results
-  - assistant text and tool-call arguments
+  - assistant text and tool-call arguments (each argument together with its key
+    name, as `key: value`, so rules that look for words like `password` apply)
   - bash executions
   - summaries
 - **`session_before_compact`:** redacts the input of compaction, which skips

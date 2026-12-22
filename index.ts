@@ -7,13 +7,14 @@
  * cancelled and the original text is not sent.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { createRedactor } from "./redact.ts";
+import { createRedactor, REPLACEMENT } from "./redact.ts";
 
 /**
- * One string found in a message: its current value, and a setter that writes a
- * replacement back to where the string came from.
+ * One string found in a message: its current value, context that is scanned
+ * along with it, and a setter that writes a replacement back to where the string
+ * came from.
  */
-type Task = { text: string; set: (v: string) => void };
+type Task = { text: string; prefix: string; set: (v: string) => void };
 
 /**
  * Collect every redactable string in a message (thinking blocks and images are
@@ -24,23 +25,26 @@ type Task = { text: string; set: (v: string) => void };
  */
 function collect(msg: any, tasks: Task[]): void {
   // Queue o[k] if it is a string.
-  const str = (o: any, k: string) => {
-    if (typeof o?.[k] === "string") tasks.push({ text: o[k], set: (v) => (o[k] = v) });
+  const str = (o: any, k: string, prefix = "") => {
+    if (typeof o?.[k] === "string") tasks.push({ text: o[k], prefix, set: (v) => (o[k] = v) });
   };
   // Queue the strings in an array of content blocks.
   const blocks = (arr: any) => {
     if (!Array.isArray(arr)) return;
     for (const b of arr) {
       if (b?.type === "text") str(b, "text");
-      else if (b?.type === "toolCall") walk(b.arguments);
+      else if (b?.type === "toolCall") walk(b.arguments, true);
     }
   };
-  // Queue every string nested anywhere inside an object or array (tool call arguments).
-  const walk = (v: any) => {
+  // Queue every string nested anywhere inside an object or array. With
+  // `withKeys`, each is scanned as `key: value`, because many betterleaks rules
+  // need a nearby word such as "password". Array items use the enclosing key.
+  const walk = (v: any, withKeys = false, parent?: string) => {
     if (!v || typeof v !== "object") return;
     for (const k of Object.keys(v)) {
-      if (typeof v[k] === "string") str(v, k);
-      else walk(v[k]);
+      const key = Array.isArray(v) ? parent : k;
+      if (typeof v[k] === "string") str(v, k, withKeys && key !== undefined ? `${key}: ` : "");
+      else walk(v[k], withKeys, key);
     }
   };
 
@@ -95,7 +99,16 @@ export default function (pi: ExtensionAPI) {
   const redactAll = async (messages: any[], signal?: AbortSignal) => {
     const tasks: Task[] = [];
     for (const m of messages) collect(m, tasks);
-    const results = await Promise.all(tasks.map((t) => redactor.redact(t.text, signal)));
+    const results = await Promise.all(
+      // Blank values are not scanned: a prefix alone holds nothing to redact.
+      tasks.map(async (t) => {
+        if (!t.text.trim()) return t.text;
+        const res = await redactor.redact(t.prefix + t.text, signal);
+        // If the prefix was altered, we cannot tell which part is the value, so
+        // drop all of it rather than corrupt it or let the original through.
+        return res.startsWith(t.prefix) ? res.slice(t.prefix.length) : REPLACEMENT;
+      }),
+    );
 
     let changed = 0;
     tasks.forEach((t, i) => {

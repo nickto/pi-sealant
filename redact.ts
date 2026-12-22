@@ -15,7 +15,7 @@ export interface Redactor {
 }
 
 const BIN = "betterleaks";
-const REPLACEMENT = "[REDACTED]";
+export const REPLACEMENT = "[REDACTED]";
 
 function run(args: string[], input: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {

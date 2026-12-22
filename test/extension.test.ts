@@ -122,3 +122,39 @@ test("branch summary is cancelled if the scan fails", async () => {
   process.env.PATH = path;
   assert.deepEqual(res, { cancel: true });
 });
+
+// Only betterleaks' keyword rules catch this: it needs a key such as "api_key".
+const KEYED = "9f8b3c7d2e1a4f6b" + "8c0d5e7a9b1c3d5f";
+
+const toolCall = (args: unknown) => ({
+  role: "assistant",
+  content: [{ type: "toolCall", id: "1", name: "custom", arguments: args }],
+});
+
+test("tool call arguments are scanned together with their key names", async () => {
+  const { handlers, ctx } = await load();
+  const args = {
+    api_key: KEYED,
+    nested: { api_key: KEYED, region: "eu-west-1", blank: "  ", retries: 3 },
+    list: { api_key: [KEYED, [KEYED], { note: KEYED }] },
+  };
+  const res = await handlers.context_with_system({ messages: [toolCall(args)] }, ctx);
+  assert.deepEqual(res.messages[0].content[0].arguments, {
+    api_key: "[REDACTED]",
+    nested: { api_key: "[REDACTED]", region: "eu-west-1", blank: "  ", retries: 3 },
+    // Objects inside an array use their own keys.
+    list: { api_key: ["[REDACTED]", ["[REDACTED]"], { note: KEYED }] },
+  });
+});
+
+test("the same value without a telling key is left alone", async () => {
+  const { handlers, ctx } = await load();
+  const messages = [toolCall({ note: KEYED }), toolCall([KEYED]), { role: "system", sections: { api_key: KEYED } }];
+  assert.equal(await handlers.context_with_system({ messages }, ctx), undefined);
+});
+
+test("an argument is fully redacted if its key prefix does not come back unchanged", async () => {
+  const { handlers, ctx } = await load();
+  const res = await handlers.context_with_system({ messages: [toolCall({ [TOKEN]: "some value" })] }, ctx);
+  assert.deepEqual(res.messages[0].content[0].arguments, { [TOKEN]: "[REDACTED]" });
+});
