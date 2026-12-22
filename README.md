@@ -28,7 +28,9 @@ pi -e npm:pi-sealant
 The extension subscribes to these events:
 
 - **`session_start`:** checks that betterleaks works. If it does not, you are
-  warned that all requests will be blocked.
+  warned that all requests will be blocked. If it works but misses a test GitHub
+  token, you get a warning, which also stays in the status line, and nothing is
+  blocked.
 - **`context_with_system`:** runs before every agent request, on a copy of the
   conversation, and pipes the following through `betterleaks redact`:
   - system prompt (including AGENTS.md)
@@ -60,6 +62,18 @@ Other behavior:
 
 The extension has no settings of its own. To configure betterleaks, point
 `BETTERLEAKS_CONFIG` to a config file.
+
+A config that defines its own rules replaces the default ones. To keep the
+defaults and add to them, set `useDefault = true`:
+
+```toml
+[extend]
+useDefault = true
+
+[[rules]]
+id = "internal-token"
+regex = '''internal-[0-9]{8}'''
+```
 
 ## Limitations
 

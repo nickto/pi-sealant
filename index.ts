@@ -9,6 +9,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createRedactor, REPLACEMENT } from "./redact.ts";
 
+// A dummy GitHub token for the self-test, split so secret scanners don't flag it.
+const TEST_TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
+
 /**
  * One string found in a message: its current value, context that is scanned
  * along with it, and a setter that writes a replacement back to where the string
@@ -94,6 +97,8 @@ function asMessage(entry: any): any {
  */
 export default function (pi: ExtensionAPI) {
   const redactor = createRedactor();
+  // Appended to the status, so that later requests don't hide a failed self-test.
+  let statusSuffix = "";
 
   // Redact the messages in place. Returns how many strings were changed.
   const redactAll = async (messages: any[], signal?: AbortSignal) => {
@@ -120,11 +125,22 @@ export default function (pi: ExtensionAPI) {
     return changed;
   };
 
-  // Test with a dummy string to check if betterleaks is available.
+  // Check that betterleaks is available and detects a dummy token: with some
+  // configs it runs fine but has none of the default rules.
   pi.on("session_start", async (_event, ctx) => {
+    statusSuffix = "";
     try {
-      await redactor.redact("sealant self-test");
-      ctx.ui.setStatus("sealant", "sealant: on");
+      const res = await redactor.redact(`sealant self-test ${TEST_TOKEN}`);
+      // Only warn, as a narrow config can be deliberate.
+      if (res.includes(TEST_TOKEN)) {
+        statusSuffix = " (test secret not detected)";
+        ctx.ui.notify(
+          "sealant: betterleaks did not detect a test GitHub token, so secrets may reach the model. " +
+            "If BETTERLEAKS_CONFIG is meant to add to the default rules, set `useDefault = true` under `[extend]`.",
+          "warning",
+        );
+      }
+      ctx.ui.setStatus("sealant", `sealant: on${statusSuffix}`);
     } catch (e) {
       ctx.ui.setStatus("sealant", "sealant: BLOCKING (betterleaks unavailable)");
       ctx.ui.notify(`sealant: ${(e as Error).message}. All requests will be blocked.`, "error");
@@ -136,7 +152,8 @@ export default function (pi: ExtensionAPI) {
   pi.on("context_with_system", async (event, ctx) => {
     try {
       const changed = await redactAll(event.messages, ctx.signal);
-      ctx.ui.setStatus("sealant", changed > 0 ? `sealant: redacted ${changed} message part(s)` : "sealant: on");
+      const status = changed > 0 ? `sealant: redacted ${changed} message part(s)` : "sealant: on";
+      ctx.ui.setStatus("sealant", status + statusSuffix);
 
       // Returning undefined leaves the context as it is.
       return changed > 0 ? { messages: event.messages } : undefined;

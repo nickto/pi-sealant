@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
 
@@ -7,11 +10,17 @@ async function load() {
   const mod = await import("../index.ts?" + Math.random());
   const handlers: Record<string, Function> = {};
   mod.default({ on: (e: string, h: Function) => (handlers[e] = h) });
-  const calls = { notify: [] as string[], abort: 0 };
+  const calls = { notify: [] as string[], levels: [] as string[], status: [] as string[], abort: 0 };
   const ctx = {
     signal: undefined,
     abort: () => calls.abort++,
-    ui: { notify: (m: string) => calls.notify.push(m), setStatus() {} },
+    ui: {
+      notify: (m: string, level: string) => {
+        calls.notify.push(m);
+        calls.levels.push(level);
+      },
+      setStatus: (_key: string, s: string) => calls.status.push(s),
+    },
   };
   return { handlers, ctx, calls };
 }
@@ -157,4 +166,59 @@ test("an argument is fully redacted if its key prefix does not come back unchang
   const { handlers, ctx } = await load();
   const res = await handlers.context_with_system({ messages: [toolCall({ [TOKEN]: "some value" })] }, ctx);
   assert.deepEqual(res.messages[0].content[0].arguments, { [TOKEN]: "[REDACTED]" });
+});
+
+const RULE = `[[rules]]
+id = "internal-token"
+regex = '''internal-[0-9]{8}'''
+`;
+
+// Run `fn` with BETTERLEAKS_CONFIG pointing to a file with this content, or
+// unset if there is none.
+async function withConfig(toml: string | undefined, fn: () => Promise<void>) {
+  const saved = process.env.BETTERLEAKS_CONFIG;
+  const dir = await mkdtemp(join(tmpdir(), "sealant-"));
+  try {
+    delete process.env.BETTERLEAKS_CONFIG;
+    if (toml !== undefined) {
+      const file = join(dir, "config.toml");
+      await writeFile(file, toml);
+      process.env.BETTERLEAKS_CONFIG = file;
+    }
+    await fn();
+  } finally {
+    if (saved === undefined) delete process.env.BETTERLEAKS_CONFIG;
+    else process.env.BETTERLEAKS_CONFIG = saved;
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test("warns, without blocking, when the config drops the default rules", async () => {
+  await withConfig(RULE, async () => {
+    const { handlers, ctx, calls } = await load();
+    await handlers.session_start({}, ctx);
+    assert.deepEqual(calls.levels, ["warning"]);
+    assert.ok(!calls.notify[0].includes(TOKEN));
+    assert.equal(calls.status.at(-1), "sealant: on (test secret not detected)");
+
+    await handlers.context_with_system({ messages: [{ role: "user", content: "hi" }] }, ctx);
+    assert.equal(calls.status.at(-1), "sealant: on (test secret not detected)");
+
+    const res = await handlers.context_with_system({ messages: [{ role: "user", content: "internal-12345678" }] }, ctx);
+    assert.equal(res.messages[0].content, "[REDACTED]");
+    assert.equal(calls.status.at(-1), "sealant: redacted 1 message part(s) (test secret not detected)");
+    assert.equal(calls.notify.length, 1);
+    assert.equal(calls.abort, 0);
+  });
+});
+
+test("no warning when the default rules are in use", async () => {
+  for (const toml of [`[extend]\nuseDefault = true\n\n${RULE}`, undefined]) {
+    await withConfig(toml, async () => {
+      const { handlers, ctx, calls } = await load();
+      await handlers.session_start({}, ctx);
+      assert.deepEqual(calls.notify, []);
+      assert.deepEqual(calls.status, ["sealant: on"]);
+    });
+  }
 });
