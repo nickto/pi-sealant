@@ -88,6 +88,10 @@ regex = '''internal-[0-9]{8}'''
     system prompt replaced through `before_agent_start`
   - requests that other extensions send to a model themselves
 - The model can see that something was redacted.
+- The model sees `[REDACTED]` in place of a secret, so if it rewrites a whole
+  file it has read, such as `.env`, it can overwrite the real secret with the
+  placeholder. Sealant does not prevent this. `.env` files are usually not in
+  git, so keep a backup, and check what changed after such a rewrite.
 - There are many ways to bypass this extension if that is the goal, as the next
   section shows.
 
