@@ -96,10 +96,16 @@ function collect(msg: Message | MessageView | null | undefined, tasks: Task[]): 
       else blocks(msg.content);
       break;
     // These roles keep their text in dedicated fields instead of `content`.
-    case "bashExecution":
-      str(msg, "command");
-      str(msg, "output");
+    case "bashExecution": {
+      // Pi includes the last two in the text when the output is truncated. The
+      // type adds fullOutputError, which pi 0.87.0 does not declare.
+      const bash: typeof msg & { fullOutputError?: string } = msg;
+      str(bash, "command");
+      str(bash, "output");
+      str(bash, "fullOutputPath");
+      str(bash, "fullOutputError");
       break;
+    }
     case "branchSummary":
     case "compactionSummary":
       str(msg, "summary");

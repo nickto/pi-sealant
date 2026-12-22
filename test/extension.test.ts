@@ -45,6 +45,22 @@ test("context hook redacts all message roles but leaves thinking alone", async (
   assert.ok(res.messages[2].content[0].thinking.includes(TOKEN));
 });
 
+test("the full output path and error of a truncated bash execution are redacted", async () => {
+  const { handlers, ctx } = await load();
+  const bash = { role: "bashExecution", command: "env", output: "ok", truncated: true };
+  const messages = [
+    { ...bash, fullOutputPath: `/tmp/${TOKEN}.log` },
+    { ...bash, fullOutputError: `cannot write ${TOKEN}` },
+    { ...bash },
+  ];
+  const res = await handlers.context_with_system({ messages }, ctx);
+  assert.deepEqual(res.messages, [
+    { ...bash, fullOutputPath: "/tmp/[REDACTED].log" },
+    { ...bash, fullOutputError: "cannot write [REDACTED]" },
+    bash,
+  ]);
+});
+
 test("context hook returns nothing when there is nothing to redact", async () => {
   const { handlers, ctx } = await load();
   const res = await handlers.context_with_system({ messages: [{ role: "user", content: "hi there" }] }, ctx);
