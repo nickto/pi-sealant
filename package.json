@@ -1,17 +1,24 @@
 {
   "name": "pi-sealant",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Pi extension that redacts secrets from messages and tool output before they reach the LLM, using betterleaks",
   "type": "module",
-  "keywords": ["pi-package"],
+  "keywords": [
+    "pi-package"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nickto/pi-sealant.git"
   },
-  "files": ["index.ts", "redact.ts"],
+  "files": [
+    "index.ts",
+    "redact.ts"
+  ],
   "pi": {
-    "extensions": ["./index.ts"]
+    "extensions": [
+      "./index.ts"
+    ]
   },
   "scripts": {
     "test": "node --test test/"
