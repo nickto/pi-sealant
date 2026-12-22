@@ -1,9 +1,10 @@
 # pi-sealant
 
 A minimal [pi](https://github.com/earendil-works/pi) extension that scans
-everything sent to the LLM with
-[betterleaks](https://github.com/betterleaks/betterleaks) and replaces detected
-secrets with `[REDACTED]`.
+messages and tool output with
+[betterleaks](https://github.com/betterleaks/betterleaks) before they reach the
+LLM and replaces detected secrets with `[REDACTED]`. See [Limits](#limits) for
+what is not scanned.
 
 > **Scope:** This is a thin, best-effort wrapper for accidental secret
 > exposure. It is not a security boundary against deliberate evasion, and it
@@ -11,10 +12,19 @@ secrets with `[REDACTED]`.
 
 ## Install
 
-Requires `betterleaks` on `PATH`.
+Requires [betterleaks](https://github.com/betterleaks/betterleaks) on `PATH`; it
+is not installed automatically.
 
 ```sh
-mkdir -p ~/.pi/agent/extensions && ln -s "$PWD" ~/.pi/agent/extensions/pi-sealant
+pi install npm:pi-sealant
+# or try it once:
+pi -e npm:pi-sealant
+```
+
+From a local checkout:
+
+```sh
+pi install .
 # or try it once:
 pi -e ./index.ts
 ```
