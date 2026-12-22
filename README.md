@@ -56,7 +56,9 @@ Other behavior:
 - **Stored session is untouched:** only the outgoing request is redacted.
 - **Fixed placeholder:** secrets become `[REDACTED]`, so earlier messages stay
   byte-identical between turns (prompt cache friendly).
-- **Status line:** shows how many message parts were redacted.
+- **Status line:** shows how many message parts were redacted. If scanning takes
+  more than a moment, such as when resuming a long session, it shows
+  `sealant: scanning…` until the scan ends.
 
 ## Configuration
 

@@ -6,11 +6,15 @@
  * It fails closed: if a scan fails, the run, compaction or branch summary is
  * cancelled and the original text is not sent.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createRedactor, REPLACEMENT } from "./redact.ts";
 
 // A dummy GitHub token for the self-test, split so secret scanners don't flag it.
 const TEST_TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
+
+// Show "scanning…" only for slow scans, such as when resuming a session. A normal
+// turn takes tens of ms, and showing it then would make the status flicker.
+const SCANNING_DELAY_MS = 200;
 
 /**
  * One string found in a message: its current value, context that is scanned
@@ -99,21 +103,39 @@ export default function (pi: ExtensionAPI) {
   const redactor = createRedactor();
   // Appended to the status, so that later requests don't hide a failed self-test.
   let statusSuffix = "";
+  // The last status that was set, to put back after "scanning…".
+  let lastStatus: string | undefined;
+  const setStatus = (ctx: ExtensionContext, status: string) => {
+    lastStatus = status;
+    ctx.ui.setStatus("sealant", status);
+  };
 
   // Redact the messages in place. Returns how many strings were changed.
-  const redactAll = async (messages: any[], signal?: AbortSignal) => {
+  const redactAll = async (ctx: ExtensionContext, messages: any[], signal?: AbortSignal) => {
     const tasks: Task[] = [];
     for (const m of messages) collect(m, tasks);
-    const results = await Promise.all(
-      // Blank values are not scanned: a prefix alone holds nothing to redact.
-      tasks.map(async (t) => {
-        if (!t.text.trim()) return t.text;
-        const res = await redactor.redact(t.prefix + t.text, signal);
-        // If the prefix was altered, we cannot tell which part is the value, so
-        // drop all of it rather than corrupt it or let the original through.
-        return res.startsWith(t.prefix) ? res.slice(t.prefix.length) : REPLACEMENT;
-      }),
-    );
+    let scanning = false;
+    const timer = setTimeout(() => {
+      scanning = true;
+      ctx.ui.setStatus("sealant", "sealant: scanning…");
+    }, SCANNING_DELAY_MS);
+    let results: string[];
+    try {
+      results = await Promise.all(
+        // Blank values are not scanned: a prefix alone holds nothing to redact.
+        tasks.map(async (t) => {
+          if (!t.text.trim()) return t.text;
+          const res = await redactor.redact(t.prefix + t.text, signal);
+          // If the prefix was altered, we cannot tell which part is the value, so
+          // drop all of it rather than corrupt it or let the original through.
+          return res.startsWith(t.prefix) ? res.slice(t.prefix.length) : REPLACEMENT;
+        }),
+      );
+    } finally {
+      clearTimeout(timer);
+      // Also after a failed or aborted scan, so "scanning…" never gets stuck.
+      if (scanning) ctx.ui.setStatus("sealant", lastStatus);
+    }
 
     let changed = 0;
     tasks.forEach((t, i) => {
@@ -140,9 +162,9 @@ export default function (pi: ExtensionAPI) {
           "warning",
         );
       }
-      ctx.ui.setStatus("sealant", `sealant: on${statusSuffix}`);
+      setStatus(ctx, `sealant: on${statusSuffix}`);
     } catch (e) {
-      ctx.ui.setStatus("sealant", "sealant: BLOCKING (betterleaks unavailable)");
+      setStatus(ctx, "sealant: BLOCKING (betterleaks unavailable)");
       ctx.ui.notify(`sealant: ${(e as Error).message}. All requests will be blocked.`, "error");
     }
   });
@@ -151,9 +173,9 @@ export default function (pi: ExtensionAPI) {
   // system prompt and messages, which can be modified before they are sent.
   pi.on("context_with_system", async (event, ctx) => {
     try {
-      const changed = await redactAll(event.messages, ctx.signal);
+      const changed = await redactAll(ctx, event.messages, ctx.signal);
       const status = changed > 0 ? `sealant: redacted ${changed} message part(s)` : "sealant: on";
-      ctx.ui.setStatus("sealant", status + statusSuffix);
+      setStatus(ctx, status + statusSuffix);
 
       // Returning undefined leaves the context as it is.
       return changed > 0 ? { messages: event.messages } : undefined;
@@ -186,6 +208,7 @@ export default function (pi: ExtensionAPI) {
       const previous = { role: "compactionSummary", summary: prep.previousSummary };
       const instructions = { role: "compactionSummary", summary: event.customInstructions };
       await redactAll(
+        ctx,
         [...prep.messagesToSummarize, ...prep.turnPrefixMessages, previous, instructions],
         event.signal,
       );
@@ -204,7 +227,7 @@ export default function (pi: ExtensionAPI) {
     try {
       const entries = structuredClone(prep.entriesToSummarize);
       const instructions = { role: "compactionSummary", summary: prep.customInstructions };
-      await redactAll([...entries.map(asMessage), instructions], event.signal);
+      await redactAll(ctx, [...entries.map(asMessage), instructions], event.signal);
       // Pi keeps a reference to this array, so replace its contents, not the array.
       prep.entriesToSummarize.splice(0, entries.length, ...entries);
       return { customInstructions: instructions.summary };

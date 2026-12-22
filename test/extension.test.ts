@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -221,4 +221,69 @@ test("no warning when the default rules are in use", async () => {
       assert.deepEqual(calls.status, ["sealant: on"]);
     });
   }
+});
+
+// Run `fn` with a stand-in betterleaks that is slow enough for "scanning…" to
+// show, then echoes its input or fails.
+async function withSlowScanner(end: "cat" | "exit 1", fn: () => Promise<void>) {
+  const path = process.env.PATH;
+  const dir = await mkdtemp(join(tmpdir(), "sealant-"));
+  try {
+    const bin = join(dir, "betterleaks");
+    await writeFile(bin, `#!/bin/sh\nsleep 0.5\n${end}\n`);
+    await chmod(bin, 0o755);
+    process.env.PATH = `${dir}:${path}`;
+    await fn();
+  } finally {
+    process.env.PATH = path;
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const SCANNING = "sealant: scanning…";
+
+test("a slow scan shows scanning, then the regular status", async () => {
+  await withSlowScanner("cat", async () => {
+    const { handlers, ctx, calls } = await load();
+    await handlers.context_with_system({ messages: [{ role: "user", content: "slow" }] }, ctx);
+    assert.deepEqual(calls.status, [SCANNING, undefined, "sealant: on"]);
+  });
+});
+
+test("the previous status is restored after a slow compaction or branch summary", async () => {
+  await withSlowScanner("cat", async () => {
+    const { handlers, ctx, calls } = await load();
+    await handlers.session_start({}, ctx);
+    const status = "sealant: on (test secret not detected)";
+    assert.deepEqual(calls.status, [status]);
+
+    const prep = { messagesToSummarize: [{ role: "user", content: "compact me" }], turnPrefixMessages: [] };
+    await handlers.session_before_compact({ preparation: prep }, ctx);
+    assert.deepEqual(calls.status, [status, SCANNING, status]);
+
+    const entriesToSummarize = [{ type: "branch_summary", summary: "summarize me" }];
+    await handlers.session_before_tree({ preparation: { userWantsSummary: true, entriesToSummarize } }, ctx);
+    assert.deepEqual(calls.status, [status, SCANNING, status, SCANNING, status]);
+  });
+});
+
+test("a slow scan that fails still blocks and does not leave scanning in the status", async () => {
+  await withSlowScanner("exit 1", async () => {
+    const { handlers, ctx, calls } = await load();
+    const res = await handlers.context_with_system({ messages: [{ role: "user", content: `x ${TOKEN}` }] }, ctx);
+    assert.equal(calls.abort, 1);
+    assert.ok(!JSON.stringify(res.messages).includes(TOKEN));
+    assert.deepEqual(calls.status, [SCANNING, undefined]);
+  });
+});
+
+test("a scan served from the cache never shows scanning", async () => {
+  const { handlers, ctx, calls } = await load();
+  const event = () => ({ messages: [{ role: "user", content: `cached ${TOKEN}` }, { role: "user", content: " " }] });
+  await handlers.context_with_system(event(), ctx);
+  calls.status.length = 0;
+  await handlers.context_with_system(event(), ctx);
+  // Wait past the delay, to catch a timer that was not cleared.
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(calls.status, ["sealant: redacted 1 message part(s)"]);
 });
