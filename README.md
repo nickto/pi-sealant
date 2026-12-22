@@ -137,3 +137,6 @@ observations above were manual checks and are not currently part of the
 automated test suite.
 
 `npm run typecheck` checks the types against pi's (run `npm install` first).
+
+CI runs `npm test` and `npm run typecheck` against pi 0.87.0 and the latest
+version.

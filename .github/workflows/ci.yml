@@ -1,0 +1,35 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        pi: ["0.87.0", latest] # 0.87.0 is the minimum in peerDependencies
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26 # `node --test test/` fails on 22 and 24
+      - name: Install betterleaks
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/betterleaks.tar.gz" \
+            https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz
+          echo "08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac  $RUNNER_TEMP/betterleaks.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/betterleaks"
+          tar -xzf "$RUNNER_TEMP/betterleaks.tar.gz" -C "$RUNNER_TEMP/betterleaks" betterleaks
+          echo "$RUNNER_TEMP/betterleaks" >> "$GITHUB_PATH"
+      # No lockfile on purpose. The version argument overrides the "*" devDependency.
+      - name: Install dependencies
+        run: |
+          npm install --ignore-scripts --no-package-lock --no-save @earendil-works/pi-coding-agent@${{ matrix.pi }}
+          npm ls @earendil-works/pi-coding-agent
+      - run: npm run typecheck
+      - run: npm test
