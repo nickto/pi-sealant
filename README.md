@@ -132,7 +132,7 @@ pi -e ./index.ts
 
 ### Tests
 
-`npm test` (Node >= 22.6, needs `betterleaks` installed). The encoding
+`npm test` (Node >= 22.19, needs `betterleaks` installed). The encoding
 observations above were manual checks and are not currently part of the
 automated test suite.
 
