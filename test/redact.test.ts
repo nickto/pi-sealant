@@ -163,6 +163,20 @@ test("a failing batch scan rejects and caches nothing", async () => {
   assert.deepEqual(await r.redactMany(["one", `two ${TOKEN}`]), ["one", "two [REDACTED]"]);
 });
 
+test("a scan that exceeds the timeout rejects", async () => {
+  await withScanner("exec sleep 3", async () => {
+    const start = Date.now();
+    await assert.rejects(() => createRedactor({ timeoutMs: 200 }).redact("some text"), /betterleaks exited with SIGTERM/);
+    assert.ok(Date.now() - start < 2000);
+  });
+});
+
+test("a scan that returns nothing rejects", async () => {
+  await withScanner("cat > /dev/null", async () => {
+    await assert.rejects(() => createRedactor().redact("some text"), /betterleaks returned no output/);
+  });
+});
+
 test("a long encoded-looking run inside a text does not stall", async () => {
   const start = Date.now();
   const texts = ["A".repeat(100_000) + "\n", "short"];
