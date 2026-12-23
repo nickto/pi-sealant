@@ -233,7 +233,8 @@ export default function (pi: ExtensionAPI) {
       return changed > 0 ? { messages: event.messages } : undefined;
     } catch (e) {
       // Fail closed: stop the run and make sure nothing original can be sent.
-      ctx.ui.notify(`sealant: request blocked: ${(e as Error).message}`, "error");
+      // No error if the user cancelled.
+      if (!ctx.signal?.aborted) ctx.ui.notify(`sealant: request blocked: ${(e as Error).message}`, "error");
       ctx.abort();
 
       // Just in case the abort doesn't work (it should), these are sent instead
@@ -268,7 +269,8 @@ export default function (pi: ExtensionAPI) {
       if (instructions.summary !== event.customInstructions) throw new Error("instructions contain a secret");
       prep.previousSummary = previous.summary;
     } catch (e) {
-      ctx.ui.notify(`sealant: compaction blocked: ${(e as Error).message}`, "error");
+      // No error if the user cancelled.
+      if (!event.signal?.aborted) ctx.ui.notify(`sealant: compaction blocked: ${(e as Error).message}`, "error");
       return { cancel: true };
     }
   });
@@ -284,7 +286,8 @@ export default function (pi: ExtensionAPI) {
       prep.entriesToSummarize.splice(0, entries.length, ...entries);
       return { customInstructions: instructions.summary };
     } catch (e) {
-      ctx.ui.notify(`sealant: branch summary blocked: ${(e as Error).message}`, "error");
+      // No error if the user cancelled.
+      if (!event.signal?.aborted) ctx.ui.notify(`sealant: branch summary blocked: ${(e as Error).message}`, "error");
       return { cancel: true };
     }
   });

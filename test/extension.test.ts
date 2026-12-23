@@ -310,3 +310,33 @@ test("strings in an unknown content block type are redacted", async () => {
   const res = await handlers.context_with_system({ messages: [{ role: "user", content: [null, block] }] }, ctx);
   assert.ok(!JSON.stringify(res.messages).includes(TOKEN));
 });
+
+test("a cancelled scan blocks without an error notification", async () => {
+  const { handlers, ctx, calls } = await load();
+  const signal = AbortSignal.abort();
+  const messages = [{ role: "user", content: `cancelled ${TOKEN}` }];
+  const res = await handlers.context_with_system({ messages }, { ...ctx, signal });
+  assert.equal(calls.abort, 1);
+  assert.ok(!JSON.stringify(res.messages).includes(TOKEN));
+
+  const compaction = { preparation: preparation().preparation, signal };
+  assert.deepEqual(await handlers.session_before_compact(compaction, ctx), { cancel: true });
+
+  const entriesToSummarize = [{ type: "branch_summary", summary: `cancelled ${TOKEN}` }];
+  const tree = { preparation: { userWantsSummary: true, entriesToSummarize }, signal };
+  assert.deepEqual(await handlers.session_before_tree(tree, ctx), { cancel: true });
+  assert.deepEqual(calls.notify, []);
+});
+
+test("a failed scan still notifies when ctx.abort() aborts the signal", async () => {
+  const { handlers, ctx, calls } = await load();
+  const controller = new AbortController();
+  const path = process.env.PATH;
+  process.env.PATH = "/nonexistent";
+  await handlers.context_with_system(
+    { messages: [{ role: "user", content: "unscanned" }] },
+    { ...ctx, signal: controller.signal, abort: () => controller.abort() },
+  );
+  process.env.PATH = path;
+  assert.equal(calls.notify.length, 1);
+});
