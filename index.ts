@@ -175,16 +175,15 @@ export default function (pi: ExtensionAPI) {
     }, SCANNING_DELAY_MS);
     let results: string[];
     try {
-      results = await Promise.all(
-        // Blank values are not scanned: a prefix alone holds nothing to redact.
-        tasks.map(async (t) => {
-          if (!t.text.trim()) return t.text;
-          const res = await redactor.redact(t.prefix + t.text, signal);
-          // If the prefix was altered, we cannot tell which part is the value, so
-          // drop all of it rather than corrupt it or let the original through.
-          return res.startsWith(t.prefix) ? res.slice(t.prefix.length) : REPLACEMENT;
-        }),
-      );
+      // Blank values are not scanned: a prefix alone holds nothing to redact.
+      const inputs = tasks.map((t) => (t.text.trim() ? t.prefix + t.text : ""));
+      results = (await redactor.redactMany(inputs, signal)).map((res, i) => {
+        const { text, prefix } = tasks[i];
+        if (!text.trim()) return text;
+        // If the prefix was altered, we cannot tell which part is the value, so
+        // drop all of it rather than corrupt it or let the original through.
+        return res.startsWith(prefix) ? res.slice(prefix.length) : REPLACEMENT;
+      });
     } finally {
       clearTimeout(timer);
       // Also after a failed or aborted scan, so "scanning…" never gets stuck.
