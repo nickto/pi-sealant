@@ -340,3 +340,15 @@ test("a failed scan still notifies when ctx.abort() aborts the signal", async ()
   process.env.PATH = path;
   assert.equal(calls.notify.length, 1);
 });
+
+test("a lone surrogate is not counted as a redaction", async () => {
+  const { handlers, ctx, calls } = await load();
+  const clean = { messages: [{ role: "user", content: "cut \ud83d end" }] };
+  assert.equal(await handlers.context_with_system(clean, ctx), undefined);
+  assert.equal(calls.status.at(-1), "sealant: on");
+
+  const messages = [{ role: "user", content: `cut \ud83d end ${TOKEN}` }];
+  const res = await handlers.context_with_system({ messages }, ctx);
+  assert.ok(!JSON.stringify(res.messages).includes(TOKEN));
+  assert.equal(calls.status.at(-1), "sealant: redacted 1 message part(s)");
+});

@@ -49,7 +49,9 @@ function collect(msg: Message | MessageView | null | undefined, tasks: Task[]): 
   if (!msg) return;
   // Queue o[k] if it is a string.
   const str = <K extends string>(o: Partial<Record<K, string>>, k: K, prefix = "") => {
-    if (typeof o[k] === "string") tasks.push({ text: o[k], prefix, set: (v) => (o[k] = v) });
+    if (typeof o[k] !== "string") return;
+    // A lone surrogate becomes U+FFFD in the pipe, which would count as a redaction.
+    tasks.push({ text: o[k].toWellFormed(), prefix: prefix.toWellFormed(), set: (v) => (o[k] = v) });
   };
   // Queue the strings in an array of content blocks.
   const blocks = (arr: Content) => {
