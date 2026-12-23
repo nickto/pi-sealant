@@ -67,6 +67,7 @@ function collect(msg: Message | MessageView | null | undefined, tasks: Task[]): 
           break;
         default:
           b satisfies never;
+          walk(b); // A block type added by a newer pi.
       }
     }
   };

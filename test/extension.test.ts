@@ -303,3 +303,10 @@ test("a scan served from the cache never shows scanning", async () => {
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(calls.status, ["sealant: redacted 1 message part(s)"]);
 });
+
+test("strings in an unknown content block type are redacted", async () => {
+  const { handlers, ctx } = await load();
+  const block = { type: "document", text: `x ${TOKEN}`, nested: { note: TOKEN } };
+  const res = await handlers.context_with_system({ messages: [{ role: "user", content: [null, block] }] }, ctx);
+  assert.ok(!JSON.stringify(res.messages).includes(TOKEN));
+});
