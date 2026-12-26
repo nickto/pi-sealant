@@ -7,10 +7,10 @@ import type { ContextWithSystemEvent, SessionEntry } from "@earendil-works/pi-co
 /**
  * One string found in a message: its current value, context that is scanned
  * along with it, and a setter that writes a replacement back to where the string
- * came from. `unrecognized` names the role or type of an enclosing object that
+ * came from. `unrecognizedType` names the role or type of an enclosing object that
  * we don't know, such as `message role "x"`.
  */
-export type TextSlot = { text: string; prefix: string; set: (v: string) => void; unrecognized?: string };
+export type TextSlot = { text: string; prefix: string; set: (v: string) => void; unrecognizedType?: string };
 
 // Pi's message and content types. The switches over them end in `satisfies never`,
 // so that a role or block type added by Pi fails the type check.
@@ -44,8 +44,8 @@ function slotsInNestedValues(value: unknown, withKeys = false, parent?: string):
  * For a role or type added by a newer Pi: every string in it, as we don't know
  * which of them reach the model.
  */
-function slotsInUnrecognized(value: unknown, unrecognized: string, withKeys: boolean): TextSlot[] {
-  return slotsInNestedValues(value, withKeys).map((slot) => ({ ...slot, unrecognized }));
+function slotsInUnrecognized(value: unknown, unrecognizedType: string, withKeys: boolean): TextSlot[] {
+  return slotsInNestedValues(value, withKeys).map((slot) => ({ ...slot, unrecognizedType }));
 }
 
 function slotsInBlock(block: Exclude<Content, string>[number]): TextSlot[] {

@@ -23,8 +23,8 @@ async function redactSlots(redactor: Redactor, slots: TextSlot[], signal?: Abort
     set(redacted);
     changed++;
   });
-  const unrecognized = [...new Set(slots.flatMap((slot) => slot.unrecognized ?? []))];
-  return { changed, unrecognized };
+  const unrecognizedTypes = [...new Set(slots.flatMap((slot) => slot.unrecognizedType ?? []))];
+  return { changed, unrecognizedTypes };
 }
 
 /** Redacts the messages in place. */
@@ -53,11 +53,11 @@ export async function redactCompaction(
     ...slotInField(previous, "summary"),
     ...slotInField(instructions, "summary"),
   ];
-  const { unrecognized } = await redactSlots(redactor, slots, signal);
+  const { unrecognizedTypes } = await redactSlots(redactor, slots, signal);
   if (instructions.summary !== customInstructions) throw new Error("instructions contain a secret");
 
   const redacted = { messagesToSummarize, turnPrefixMessages, previousSummary: previous.summary };
-  return { redacted, unrecognized };
+  return { redacted, unrecognizedTypes };
 }
 
 /** Returns redacted copies of the branch summary input. */
@@ -69,6 +69,6 @@ export async function redactBranchSummary(
   const entries = structuredClone(preparation.entriesToSummarize);
   const instructions = { summary: preparation.customInstructions };
   const slots = [...entries.flatMap(slotsInEntry), ...slotInField(instructions, "summary")];
-  const { unrecognized } = await redactSlots(redactor, slots, signal);
-  return { entries, customInstructions: instructions.summary, unrecognized };
+  const { unrecognizedTypes } = await redactSlots(redactor, slots, signal);
+  return { entries, customInstructions: instructions.summary, unrecognizedTypes };
 }

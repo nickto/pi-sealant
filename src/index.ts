@@ -16,8 +16,8 @@ const SAMPLE_TOKEN_MISSED =
   "sealant: betterleaks did not redact a sample GitHub token, so secrets may reach the model. " +
   "If BETTERLEAKS_CONFIG is meant to add to the default rules, set `useDefault = true` under `[extend]`.";
 
-const unrecognizedWarning = (what: string) =>
-  `sealant: unrecognized ${what}, probably from a newer Pi. All its text is scanned, ` +
+const unrecognizedWarning = (unrecognizedType: string) =>
+  `sealant: unrecognized ${unrecognizedType}, probably from a newer Pi. All its text is scanned, ` +
   "but secrets could be missed or the request could break. Check for a pi-sealant update.";
 
 const statusLine = (ctx: ExtensionContext) => (text: string | undefined) => ctx.ui.setStatus("sealant", text);
@@ -38,14 +38,14 @@ function blockedRequestMessages(): ContextWithSystemEvent["messages"] {
 export default function (pi: ExtensionAPI) {
   const redactor = createRedactor();
   const status = createStatus();
-  const warned = new Set<string>();
+  const warnedTypes = new Set<string>();
 
   // Once each, as the same history is scanned before every model call.
-  const warnUnrecognized = (ctx: ExtensionContext, unrecognized: string[]) => {
-    for (const what of unrecognized) {
-      if (warned.has(what)) continue;
-      warned.add(what);
-      ctx.ui.notify(unrecognizedWarning(what), "warning");
+  const warnUnrecognizedTypes = (ctx: ExtensionContext, unrecognizedTypes: string[]) => {
+    for (const unrecognizedType of unrecognizedTypes) {
+      if (warnedTypes.has(unrecognizedType)) continue;
+      warnedTypes.add(unrecognizedType);
+      ctx.ui.notify(unrecognizedWarning(unrecognizedType), "warning");
     }
   };
 
@@ -67,10 +67,10 @@ export default function (pi: ExtensionAPI) {
   pi.on("context_with_system", async ({ messages }, ctx) => {
     const show = statusLine(ctx);
     try {
-      const { changed, unrecognized } = await status.whileScanning(show, () =>
+      const { changed, unrecognizedTypes } = await status.whileScanning(show, () =>
         redactMessages(redactor, messages, ctx.signal),
       );
-      warnUnrecognized(ctx, unrecognized);
+      warnUnrecognizedTypes(ctx, unrecognizedTypes);
       status.update(show, { health: "on", redacted: changed });
 
       // Returning undefined leaves the context as it is.
@@ -89,10 +89,10 @@ export default function (pi: ExtensionAPI) {
   // ignores errors thrown by handlers.
   pi.on("session_before_compact", async ({ preparation, customInstructions, signal }, ctx) => {
     try {
-      const { redacted, unrecognized } = await status.whileScanning(statusLine(ctx), () =>
+      const { redacted, unrecognizedTypes } = await status.whileScanning(statusLine(ctx), () =>
         redactCompaction(redactor, preparation, customInstructions, signal),
       );
-      warnUnrecognized(ctx, unrecognized);
+      warnUnrecognizedTypes(ctx, unrecognizedTypes);
       Object.assign(preparation, redacted);
     } catch (e) {
       notifyUnlessCancelled(ctx, signal, "compaction", e);
@@ -103,10 +103,10 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_before_tree", async ({ preparation, signal }, ctx) => {
     if (!preparation.userWantsSummary) return;
     try {
-      const { entries, customInstructions, unrecognized } = await status.whileScanning(statusLine(ctx), () =>
+      const { entries, customInstructions, unrecognizedTypes } = await status.whileScanning(statusLine(ctx), () =>
         redactBranchSummary(redactor, preparation, signal),
       );
-      warnUnrecognized(ctx, unrecognized);
+      warnUnrecognizedTypes(ctx, unrecognizedTypes);
       // Pi keeps a reference to this array, so replace its contents, not the array.
       preparation.entriesToSummarize.splice(0, entries.length, ...entries);
       return { customInstructions };
