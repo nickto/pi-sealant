@@ -1,6 +1,6 @@
 # pi-sealant
 
-A minimal [pi](https://github.com/earendil-works/pi) extension that scans the
+A minimal [Pi](https://github.com/earendil-works/pi) extension that scans the
 system prompt, messages and tool output with
 [betterleaks](https://github.com/betterleaks/betterleaks) before they reach the
 LLM and replaces detected secrets with `[REDACTED]`.
@@ -12,7 +12,7 @@ for known bypasses.
 
 ## Install
 
-Requires pi 0.87.0 or newer, and
+Requires Pi 0.87.0 or newer, and
 [betterleaks](https://github.com/betterleaks/betterleaks) on `PATH`; it is not
 installed automatically.
 
@@ -53,7 +53,7 @@ Other behavior:
   keyed by a SHA-256 of the text, so original secrets are not stored in the
   cache. It is never written to disk. Changes to the betterleaks config apply to
   already scanned text only after `/reload` or in a new session.
-- **Unrecognized types:** if a newer pi adds a message role, session entry type
+- **Unrecognized types:** if a newer Pi adds a message role, session entry type
   or content block type, all its strings are scanned and you are warned once.
 - **Stored session is untouched:** only the outgoing request is redacted.
 - **Fixed placeholder:** secrets become `[REDACTED]`, so earlier messages stay
@@ -89,7 +89,7 @@ regex = '''internal-[0-9]{8}'''
   - anything another extension adds or changes after the scan, including a
     system prompt replaced through `before_agent_start`
   - requests that other extensions send to a model themselves
-  - the session summary the model writes for pi's `/bug` command
+  - the session summary the model writes for Pi's `/bug` command
 - The model can see that something was redacted.
 - The model sees `[REDACTED]` in place of a secret, so if it rewrites a whole
   file it has read, such as `.env`, it can overwrite the real secret with the
@@ -139,7 +139,7 @@ pi -e ./src/index.ts
 observations above were manual checks and are not currently part of the
 automated test suite.
 
-`npm run typecheck` checks the types against pi's (run `npm install` first).
+`npm run typecheck` checks the types against Pi's (run `npm install` first).
 
-CI runs `npm test` and `npm run typecheck` against pi 0.87.0 and the latest
+CI runs `npm test` and `npm run typecheck` against Pi 0.87.0 and the latest
 version.

@@ -1,5 +1,5 @@
 /**
- * Finds the redactable strings in pi's messages and session entries. Thinking
+ * Finds the redactable strings in Pi's messages and session entries. Thinking
  * blocks and images are left untouched.
  */
 import type { ContextWithSystemEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -13,7 +13,7 @@ import type { ContextWithSystemEvent, SessionEntry } from "@earendil-works/pi-co
 export type TextSlot = { text: string; prefix: string; set: (v: string) => void; unrecognized?: string };
 
 // Pi's message and content types. The switches over them end in `satisfies never`,
-// so that a role or block type added by pi fails the type check.
+// so that a role or block type added by Pi fails the type check.
 export type Message = ContextWithSystemEvent["messages"][number];
 type Content = Extract<Message, { content: unknown }>["content"];
 
@@ -41,7 +41,7 @@ function slotsInNestedValues(value: unknown, withKeys = false, parent?: string):
 }
 
 /**
- * For a role or type added by a newer pi: every string in it, as we don't know
+ * For a role or type added by a newer Pi: every string in it, as we don't know
  * which of them reach the model.
  */
 function slotsInUnrecognized(value: unknown, unrecognized: string, withKeys: boolean): TextSlot[] {
@@ -85,7 +85,7 @@ export function slotsInMessage(msg: Message | null | undefined): TextSlot[] {
     // These roles keep their text in dedicated fields instead of `content`.
     case "bashExecution": {
       // Pi includes the last two in the text when the output is truncated. The
-      // type adds fullOutputError, which pi 0.87.0 does not declare.
+      // type adds fullOutputError, which Pi 0.87.0 does not declare.
       const bash: typeof msg & { fullOutputError?: string } = msg;
       return [
         ...slotInField(bash, "command"),

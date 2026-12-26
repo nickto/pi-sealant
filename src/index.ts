@@ -1,7 +1,7 @@
 /**
- * pi-sealant: a pi extension that redacts secrets from the system prompt and
+ * pi-sealant: a Pi extension that redacts secrets from the system prompt and
  * conversation before they are sent to the model. This module is the only one
- * that interacts with pi. Scanning is done by betterleaks (see ./betterleaks.ts).
+ * that interacts with Pi. Scanning is done by betterleaks (see ./betterleaks.ts).
  *
  * It fails closed: if a scan fails, the run, compaction or branch summary is
  * cancelled and the original text is not sent.
@@ -17,7 +17,7 @@ const TEST_TOKEN_MISSED =
   "If BETTERLEAKS_CONFIG is meant to add to the default rules, set `useDefault = true` under `[extend]`.";
 
 const unrecognizedWarning = (what: string) =>
-  `sealant: unrecognized ${what}, probably from a newer pi. All its text is scanned, ` +
+  `sealant: unrecognized ${what}, probably from a newer Pi. All its text is scanned, ` +
   "but secrets could be missed or the request could break. Check for a pi-sealant update.";
 
 const statusLine = (ctx: ExtensionContext) => (text: string | undefined) => ctx.ui.setStatus("sealant", text);
@@ -85,7 +85,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   // Compaction and branch summaries call the model without the hook above, so
-  // their input is redacted here. Cancelling is the only way to fail closed: pi
+  // their input is redacted here. Cancelling is the only way to fail closed: Pi
   // ignores errors thrown by handlers.
   pi.on("session_before_compact", async ({ preparation, customInstructions, signal }, ctx) => {
     try {

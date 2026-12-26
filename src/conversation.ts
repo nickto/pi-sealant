@@ -1,4 +1,4 @@
-/** Redacts each kind of conversation data that pi is about to send to a model. */
+/** Redacts each kind of conversation data that Pi is about to send to a model. */
 import type { SessionBeforeCompactEvent, SessionBeforeTreeEvent } from "@earendil-works/pi-coding-agent";
 import { REPLACEMENT } from "./betterleaks.ts";
 import type { Redactor } from "./redact.ts";
