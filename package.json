@@ -13,7 +13,8 @@
   },
   "files": [
     "index.ts",
-    "redact.ts"
+    "redact.ts",
+    "status.ts"
   ],
   "pi": {
     "extensions": [

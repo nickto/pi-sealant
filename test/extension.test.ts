@@ -239,6 +239,26 @@ test("no warning when the default rules are in use", async () => {
   }
 });
 
+test("a self-test that could not run stays in the status after requests succeed again", async () => {
+  const { handlers, ctx, calls } = await load();
+  const path = process.env.PATH;
+  process.env.PATH = "/nonexistent";
+  try {
+    await handlers.session_start({}, ctx);
+  } finally {
+    process.env.PATH = path;
+  }
+  assert.deepEqual(calls.levels, ["error"]);
+  assert.equal(calls.status.at(-1), "sealant: BLOCKING (betterleaks unavailable)");
+
+  await handlers.context_with_system({ messages: [{ role: "user", content: "hi" }] }, ctx);
+  assert.equal(calls.status.at(-1), "sealant: on (self-test failed)");
+
+  // The next session runs the self-test again.
+  await handlers.session_start({}, ctx);
+  assert.equal(calls.status.at(-1), "sealant: on");
+});
+
 // Run `fn` with a stand-in betterleaks that is slow enough for "scanning…" to
 // show, then echoes its input or fails.
 async function withSlowScanner(end: "cat" | "exit 1", fn: () => Promise<void>) {

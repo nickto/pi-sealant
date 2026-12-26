@@ -27,7 +27,8 @@ pi -e npm:pi-sealant
 The extension subscribes to these events:
 
 - **`session_start`:** checks that betterleaks works. If it does not, you are
-  warned that all requests will be blocked. If it works but misses a test GitHub
+  warned that all requests will be blocked. If later requests succeed anyway,
+  the status line still says that this check failed. If it works but misses a test GitHub
   token, you get a warning, which also stays in the status line, and nothing is
   blocked.
 - **`context_with_system`:** runs before every agent request, on a copy of the

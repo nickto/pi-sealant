@@ -13,6 +13,7 @@ import type {
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { createRedactor, REPLACEMENT } from "./redact.ts";
+import { createStatus } from "./status.ts";
 
 // A dummy GitHub token for the self-test, split so secret scanners don't flag it.
 const TEST_TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
@@ -151,14 +152,7 @@ function asMessage(entry: SessionEntry): Message | MessageView | null | undefine
  */
 export default function (pi: ExtensionAPI) {
   const redactor = createRedactor();
-  // Appended to the status, so that later requests don't hide a failed self-test.
-  let statusSuffix = "";
-  // The last status that was set, to put back after "scanning…".
-  let lastStatus: string | undefined;
-  const setStatus = (ctx: ExtensionContext, status: string) => {
-    lastStatus = status;
-    ctx.ui.setStatus("sealant", status);
-  };
+  const status = createStatus();
 
   // Redact the messages in place. Returns how many strings were changed.
   const redactAll = async (
@@ -168,11 +162,7 @@ export default function (pi: ExtensionAPI) {
   ) => {
     const tasks: Task[] = [];
     for (const m of messages) collect(m, tasks);
-    let scanning = false;
-    const timer = setTimeout(() => {
-      scanning = true;
-      ctx.ui.setStatus("sealant", "sealant: scanning…");
-    }, SCANNING_DELAY_MS);
+    const timer = setTimeout(() => status.update(ctx, { scanning: true }), SCANNING_DELAY_MS);
     let results: string[];
     try {
       // Blank values are not scanned: a prefix alone holds nothing to redact.
@@ -187,7 +177,7 @@ export default function (pi: ExtensionAPI) {
     } finally {
       clearTimeout(timer);
       // Also after a failed or aborted scan, so "scanning…" never gets stuck.
-      if (scanning) ctx.ui.setStatus("sealant", lastStatus);
+      if (status.scanning) status.update(ctx, { scanning: false });
     }
 
     let changed = 0;
@@ -203,21 +193,20 @@ export default function (pi: ExtensionAPI) {
   // Check that betterleaks is available and detects a dummy token: with some
   // configs it runs fine but has none of the default rules.
   pi.on("session_start", async (_event, ctx) => {
-    statusSuffix = "";
     try {
       const res = await redactor.redact(`sealant self-test ${TEST_TOKEN}`);
       // Only warn, as a narrow config can be deliberate.
-      if (res.includes(TEST_TOKEN)) {
-        statusSuffix = " (test secret not detected)";
+      const missed = res.includes(TEST_TOKEN);
+      if (missed) {
         ctx.ui.notify(
           "sealant: betterleaks did not detect a test GitHub token, so secrets may reach the model. " +
             "If BETTERLEAKS_CONFIG is meant to add to the default rules, set `useDefault = true` under `[extend]`.",
           "warning",
         );
       }
-      setStatus(ctx, `sealant: on${statusSuffix}`);
+      status.update(ctx, { health: "on", selfTest: missed ? "missed" : "passed", redacted: 0 });
     } catch (e) {
-      setStatus(ctx, "sealant: BLOCKING (betterleaks unavailable)");
+      status.update(ctx, { health: "blocking", selfTest: "error", redacted: 0 });
       ctx.ui.notify(`sealant: ${(e as Error).message}. All requests will be blocked.`, "error");
     }
   });
@@ -227,8 +216,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("context_with_system", async (event, ctx) => {
     try {
       const changed = await redactAll(ctx, event.messages, ctx.signal);
-      const status = changed > 0 ? `sealant: redacted ${changed} message part(s)` : "sealant: on";
-      setStatus(ctx, status + statusSuffix);
+      status.update(ctx, { health: "on", redacted: changed });
 
       // Returning undefined leaves the context as it is.
       return changed > 0 ? { messages: event.messages } : undefined;
