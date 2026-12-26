@@ -1,115 +1,98 @@
 /**
  * pi-sealant: a pi extension that redacts secrets from the system prompt and
- * conversation before they are sent to the model. Scanning is done by
- * betterleaks (see ./redact.ts).
+ * conversation before they are sent to the model. This module is the only one
+ * that interacts with pi. Scanning is done by betterleaks (see ./betterleaks.ts).
  *
  * It fails closed: if a scan fails, the run, compaction or branch summary is
  * cancelled and the original text is not sent.
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ContextWithSystemEvent, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { redactBranchSummary, redactCompaction, redactMessages } from "./conversation.ts";
 import { createRedactor } from "./redact.ts";
 import { detectsTestToken } from "./self-test.ts";
-import { createStatus, type Status } from "./status.ts";
+import { createStatus } from "./status.ts";
 
-// Show "scanning…" only for slow scans, such as when resuming a session. A normal
-// turn takes tens of ms, and showing it then would make the status flicker.
-const SCANNING_DELAY_MS = 200;
+const TEST_TOKEN_MISSED =
+  "sealant: betterleaks did not detect a test GitHub token, so secrets may reach the model. " +
+  "If BETTERLEAKS_CONFIG is meant to add to the default rules, set `useDefault = true` under `[extend]`.";
 
-/** Run `work`, showing "scanning…" if it takes a while. */
-async function whileScanning<T>(status: Status, ctx: ExtensionContext, work: () => Promise<T>): Promise<T> {
-  const timer = setTimeout(() => status.update(ctx, { scanning: true }), SCANNING_DELAY_MS);
-  try {
-    return await work();
-  } finally {
-    clearTimeout(timer);
-    // Also after a failed or aborted scan, so "scanning…" never gets stuck.
-    if (status.scanning) status.update(ctx, { scanning: false });
-  }
+const statusLine = (ctx: ExtensionContext) => (text: string | undefined) => ctx.ui.setStatus("sealant", text);
+
+function notifyUnlessCancelled(ctx: ExtensionContext, signal: AbortSignal | undefined, what: string, error: unknown) {
+  if (!signal?.aborted) ctx.ui.notify(`sealant: ${what} blocked: ${(error as Error).message}`, "error");
 }
 
-/**
- * Extension entry point: creates the redactor and registers the event handlers.
- */
+/** Stand-ins for the original messages. Pi expects a system message first. */
+function blockedRequestMessages(): ContextWithSystemEvent["messages"] {
+  const timestamp = Date.now();
+  return [
+    { role: "system", content: "", timestamp },
+    { role: "user", content: "[sealant: request blocked because secret scanning failed]", timestamp },
+  ];
+}
+
 export default function (pi: ExtensionAPI) {
   const redactor = createRedactor();
   const status = createStatus();
 
   pi.on("session_start", async (_event, ctx) => {
+    const show = statusLine(ctx);
     try {
       const detected = await detectsTestToken(redactor);
       // Only warn, as a narrow config can be deliberate.
-      if (!detected) {
-        ctx.ui.notify(
-          "sealant: betterleaks did not detect a test GitHub token, so secrets may reach the model. " +
-            "If BETTERLEAKS_CONFIG is meant to add to the default rules, set `useDefault = true` under `[extend]`.",
-          "warning",
-        );
-      }
-      status.update(ctx, { health: "on", selfTest: detected ? "passed" : "missed", redacted: 0 });
+      if (!detected) ctx.ui.notify(TEST_TOKEN_MISSED, "warning");
+      status.update(show, { health: "on", selfTest: detected ? "passed" : "missed", redacted: 0 });
     } catch (e) {
-      status.update(ctx, { health: "blocking", selfTest: "error", redacted: 0 });
+      status.update(show, { health: "blocking", selfTest: "error", redacted: 0 });
       ctx.ui.notify(`sealant: ${(e as Error).message}. All requests will be blocked.`, "error");
     }
   });
 
   // "context_with_system" is fired before each model call with a deep copy of the
   // system prompt and messages, which can be modified before they are sent.
-  pi.on("context_with_system", async (event, ctx) => {
+  pi.on("context_with_system", async ({ messages }, ctx) => {
+    const show = statusLine(ctx);
     try {
-      const changed = await whileScanning(status, ctx, () => redactMessages(redactor, event.messages, ctx.signal));
-      status.update(ctx, { health: "on", redacted: changed });
+      const redacted = await status.whileScanning(show, () => redactMessages(redactor, messages, ctx.signal));
+      status.update(show, { health: "on", redacted });
 
       // Returning undefined leaves the context as it is.
-      return changed > 0 ? { messages: event.messages } : undefined;
+      return redacted > 0 ? { messages } : undefined;
     } catch (e) {
       // Fail closed: stop the run and make sure nothing original can be sent.
-      // No error if the user cancelled.
-      if (!ctx.signal?.aborted) ctx.ui.notify(`sealant: request blocked: ${(e as Error).message}`, "error");
+      notifyUnlessCancelled(ctx, ctx.signal, "request", e); // Before abort(), which aborts the signal.
       ctx.abort();
-
-      // Just in case the abort doesn't work (it should), these are sent instead
-      // of the original messages. Pi expects a system message first.
-      const timestamp = Date.now();
-      return {
-        messages: [
-          { role: "system", content: "", timestamp },
-          { role: "user", content: "[sealant: request blocked because secret scanning failed]", timestamp },
-        ],
-      };
+      // Just in case the abort doesn't work (it should), these are sent instead.
+      return { messages: blockedRequestMessages() };
     }
   });
 
   // Compaction and branch summaries call the model without the hook above, so
   // their input is redacted here. Cancelling is the only way to fail closed: pi
   // ignores errors thrown by handlers.
-  pi.on("session_before_compact", async (event, ctx) => {
+  pi.on("session_before_compact", async ({ preparation, customInstructions, signal }, ctx) => {
     try {
-      const { preparation, customInstructions, signal } = event;
-      const redacted = await whileScanning(status, ctx, () =>
+      const redacted = await status.whileScanning(statusLine(ctx), () =>
         redactCompaction(redactor, preparation, customInstructions, signal),
       );
       Object.assign(preparation, redacted);
     } catch (e) {
-      // No error if the user cancelled.
-      if (!event.signal?.aborted) ctx.ui.notify(`sealant: compaction blocked: ${(e as Error).message}`, "error");
+      notifyUnlessCancelled(ctx, signal, "compaction", e);
       return { cancel: true };
     }
   });
 
-  pi.on("session_before_tree", async (event, ctx) => {
-    const prep = event.preparation;
-    if (!prep.userWantsSummary) return;
+  pi.on("session_before_tree", async ({ preparation, signal }, ctx) => {
+    if (!preparation.userWantsSummary) return;
     try {
-      const { entries, customInstructions } = await whileScanning(status, ctx, () =>
-        redactBranchSummary(redactor, prep, event.signal),
+      const { entries, customInstructions } = await status.whileScanning(statusLine(ctx), () =>
+        redactBranchSummary(redactor, preparation, signal),
       );
       // Pi keeps a reference to this array, so replace its contents, not the array.
-      prep.entriesToSummarize.splice(0, entries.length, ...entries);
+      preparation.entriesToSummarize.splice(0, entries.length, ...entries);
       return { customInstructions };
     } catch (e) {
-      // No error if the user cancelled.
-      if (!event.signal?.aborted) ctx.ui.notify(`sealant: branch summary blocked: ${(e as Error).message}`, "error");
+      notifyUnlessCancelled(ctx, signal, "branch summary", e);
       return { cancel: true };
     }
   });

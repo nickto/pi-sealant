@@ -1,5 +1,4 @@
 /** The status line: what is known so far, and the text shown for it. */
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 type State = {
   // Undefined until the first self-test or request finishes.
@@ -11,6 +10,13 @@ type State = {
   scanning: boolean;
 };
 
+/** Displays the status line, or clears it if there is no text. */
+type Show = (text: string | undefined) => void;
+
+// Show "scanning…" only for slow scans, such as when resuming a session. A normal
+// turn takes tens of ms, and showing it then would make the status flicker.
+const SCANNING_DELAY_MS = 200;
+
 function renderStatus({ health, selfTest, redacted, scanning }: State): string | undefined {
   if (scanning) return "sealant: scanning…";
   if (!health) return undefined;
@@ -21,18 +27,26 @@ function renderStatus({ health, selfTest, redacted, scanning }: State): string |
   return status;
 }
 
-export type Status = ReturnType<typeof createStatus>;
-
-/** Holds the state of one extension instance. Change it only through update(). */
+/** Holds the state of one extension instance. */
 export function createStatus() {
   const state: State = { health: undefined, selfTest: undefined, redacted: 0, scanning: false };
-  return {
-    update(ctx: ExtensionContext, patch: Partial<State>) {
-      Object.assign(state, patch);
-      ctx.ui.setStatus("sealant", renderStatus(state));
-    },
-    get scanning() {
-      return state.scanning;
-    },
+
+  const update = (show: Show, patch: Partial<State>) => {
+    Object.assign(state, patch);
+    show(renderStatus(state));
   };
+
+  /** Run `work`, showing "scanning…" if it takes a while. */
+  const whileScanning = async <T>(show: Show, work: () => Promise<T>): Promise<T> => {
+    const timer = setTimeout(() => update(show, { scanning: true }), SCANNING_DELAY_MS);
+    try {
+      return await work();
+    } finally {
+      clearTimeout(timer);
+      // Also after a failed or aborted scan, so "scanning…" never gets stuck.
+      if (state.scanning) update(show, { scanning: false });
+    }
+  };
+
+  return { update, whileScanning };
 }
