@@ -12,7 +12,8 @@ import type {
   ExtensionContext,
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { createRedactor, type Redactor, REPLACEMENT } from "./redact.ts";
+import { REPLACEMENT } from "./betterleaks.ts";
+import { createRedactor, type Redactor } from "./redact.ts";
 import { createStatus, type Status } from "./status.ts";
 
 // A dummy GitHub token for the self-test, split so secret scanners don't flag it.
