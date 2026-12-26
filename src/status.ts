@@ -21,6 +21,8 @@ function renderStatus({ health, selfTest, redacted, scanning }: State): string |
   return status;
 }
 
+export type Status = ReturnType<typeof createStatus>;
+
 /** Holds the state of one extension instance. Change it only through update(). */
 export function createStatus() {
   const state: State = { health: undefined, selfTest: undefined, redacted: 0, scanning: false };

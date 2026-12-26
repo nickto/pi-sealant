@@ -12,8 +12,8 @@ import type {
   ExtensionContext,
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { createRedactor, REPLACEMENT } from "./redact.ts";
-import { createStatus } from "./status.ts";
+import { createRedactor, type Redactor, REPLACEMENT } from "./redact.ts";
+import { createStatus, type Status } from "./status.ts";
 
 // A dummy GitHub token for the self-test, split so secret scanners don't flag it.
 const TEST_TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
@@ -147,48 +147,50 @@ function asMessage(entry: SessionEntry): Message | MessageView | null | undefine
   }
 }
 
+/** Redact the messages in place. Returns how many strings were changed. */
+async function redactAll(
+  redactor: Redactor,
+  status: Status,
+  ctx: ExtensionContext,
+  messages: (Message | MessageView | null | undefined)[],
+  signal?: AbortSignal,
+): Promise<number> {
+  const tasks: Task[] = [];
+  for (const m of messages) collect(m, tasks);
+  const timer = setTimeout(() => status.update(ctx, { scanning: true }), SCANNING_DELAY_MS);
+  let results: string[];
+  try {
+    // Blank values are not scanned: a prefix alone holds nothing to redact.
+    const inputs = tasks.map((t) => (t.text.trim() ? t.prefix + t.text : ""));
+    results = (await redactor.redactMany(inputs, signal)).map((res, i) => {
+      const { text, prefix } = tasks[i];
+      if (!text.trim()) return text;
+      // If the prefix was altered, we cannot tell which part is the value, so
+      // drop all of it rather than corrupt it or let the original through.
+      return res.startsWith(prefix) ? res.slice(prefix.length) : REPLACEMENT;
+    });
+  } finally {
+    clearTimeout(timer);
+    // Also after a failed or aborted scan, so "scanning…" never gets stuck.
+    if (status.scanning) status.update(ctx, { scanning: false });
+  }
+
+  let changed = 0;
+  tasks.forEach((t, i) => {
+    if (results[i] !== t.text) {
+      t.set(results[i]);
+      changed++;
+    }
+  });
+  return changed;
+}
+
 /**
  * Extension entry point: creates the redactor and registers the event handlers.
  */
 export default function (pi: ExtensionAPI) {
   const redactor = createRedactor();
   const status = createStatus();
-
-  // Redact the messages in place. Returns how many strings were changed.
-  const redactAll = async (
-    ctx: ExtensionContext,
-    messages: (Message | MessageView | null | undefined)[],
-    signal?: AbortSignal,
-  ) => {
-    const tasks: Task[] = [];
-    for (const m of messages) collect(m, tasks);
-    const timer = setTimeout(() => status.update(ctx, { scanning: true }), SCANNING_DELAY_MS);
-    let results: string[];
-    try {
-      // Blank values are not scanned: a prefix alone holds nothing to redact.
-      const inputs = tasks.map((t) => (t.text.trim() ? t.prefix + t.text : ""));
-      results = (await redactor.redactMany(inputs, signal)).map((res, i) => {
-        const { text, prefix } = tasks[i];
-        if (!text.trim()) return text;
-        // If the prefix was altered, we cannot tell which part is the value, so
-        // drop all of it rather than corrupt it or let the original through.
-        return res.startsWith(prefix) ? res.slice(prefix.length) : REPLACEMENT;
-      });
-    } finally {
-      clearTimeout(timer);
-      // Also after a failed or aborted scan, so "scanning…" never gets stuck.
-      if (status.scanning) status.update(ctx, { scanning: false });
-    }
-
-    let changed = 0;
-    tasks.forEach((t, i) => {
-      if (results[i] !== t.text) {
-        t.set(results[i]);
-        changed++;
-      }
-    });
-    return changed;
-  };
 
   // Check that betterleaks is available and detects a dummy token: with some
   // configs it runs fine but has none of the default rules.
@@ -215,7 +217,7 @@ export default function (pi: ExtensionAPI) {
   // system prompt and messages, which can be modified before they are sent.
   pi.on("context_with_system", async (event, ctx) => {
     try {
-      const changed = await redactAll(ctx, event.messages, ctx.signal);
+      const changed = await redactAll(redactor, status, ctx, event.messages, ctx.signal);
       status.update(ctx, { health: "on", redacted: changed });
 
       // Returning undefined leaves the context as it is.
@@ -250,6 +252,8 @@ export default function (pi: ExtensionAPI) {
       const previous = { role: "compactionSummary" as const, summary: prep.previousSummary };
       const instructions = { role: "compactionSummary" as const, summary: event.customInstructions };
       await redactAll(
+        redactor,
+        status,
         ctx,
         [...prep.messagesToSummarize, ...prep.turnPrefixMessages, previous, instructions],
         event.signal,
@@ -270,7 +274,7 @@ export default function (pi: ExtensionAPI) {
     try {
       const entries = structuredClone(prep.entriesToSummarize);
       const instructions = { role: "compactionSummary" as const, summary: prep.customInstructions };
-      await redactAll(ctx, [...entries.map(asMessage), instructions], event.signal);
+      await redactAll(redactor, status, ctx, [...entries.map(asMessage), instructions], event.signal);
       // Pi keeps a reference to this array, so replace its contents, not the array.
       prep.entriesToSummarize.splice(0, entries.length, ...entries);
       return { customInstructions: instructions.summary };
