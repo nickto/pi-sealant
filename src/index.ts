@@ -6,15 +6,11 @@
  * It fails closed: if a scan fails, the run, compaction or branch summary is
  * cancelled and the original text is not sent.
  */
-import type {
-  ContextWithSystemEvent,
-  ExtensionAPI,
-  ExtensionContext,
-  SessionEntry,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { REPLACEMENT } from "./betterleaks.ts";
 import { createRedactor, type Redactor } from "./redact.ts";
 import { createStatus, type Status } from "./status.ts";
+import { slotInField, slotsInEntry, slotsInMessage, type TextSlot } from "./text-slots.ts";
 
 // A dummy GitHub token for the self-test, split so secret scanners don't flag it.
 const TEST_TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
@@ -23,141 +19,14 @@ const TEST_TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
 // turn takes tens of ms, and showing it then would make the status flicker.
 const SCANNING_DELAY_MS = 200;
 
-/**
- * One string found in a message: its current value, context that is scanned
- * along with it, and a setter that writes a replacement back to where the string
- * came from.
- */
-type Task = { text: string; prefix: string; set: (v: string) => void };
-
-// Pi's message and content types. The switches over them end in `satisfies never`,
-// so that a role or block type added by pi fails the type check.
-type Message = ContextWithSystemEvent["messages"][number];
-type Content = Extract<Message, { content: unknown }>["content"];
-
-// Session entries and lone strings viewed as messages: only what collect() reads.
-type MessageView =
-  | { role: "user" | "custom"; content: Content }
-  | { role: "branchSummary" | "compactionSummary"; summary: string | undefined };
-
-/**
- * Collect every redactable string in a message (thinking blocks and images are
- * left untouched).
- *
- * @param msg - A message from the context. Unknown roles are ignored.
- * @param tasks - Output list, appended to. Calling a task's `set` mutates `msg`.
- */
-function collect(msg: Message | MessageView | null | undefined, tasks: Task[]): void {
-  if (!msg) return;
-  // Queue o[k] if it is a string.
-  const str = <K extends string>(o: Partial<Record<K, string>>, k: K, prefix = "") => {
-    if (typeof o[k] !== "string") return;
-    // A lone surrogate becomes U+FFFD in the pipe, which would count as a redaction.
-    tasks.push({ text: o[k].toWellFormed(), prefix: prefix.toWellFormed(), set: (v) => (o[k] = v) });
-  };
-  // Queue the strings in an array of content blocks.
-  const blocks = (arr: Content) => {
-    if (!Array.isArray(arr)) return;
-    for (const b of arr) {
-      switch (b?.type) {
-        case "text":
-          str(b, "text");
-          break;
-        case "toolCall":
-          walk(b.arguments, true);
-          break;
-        case "thinking":
-        case "image":
-          break;
-        default:
-          b satisfies never;
-          walk(b); // A block type added by a newer pi.
-      }
-    }
-  };
-  // Queue every string nested anywhere inside an object or array. With
-  // `withKeys`, each is scanned as `key: value`, because many betterleaks rules
-  // need a nearby word such as "password". Array items use the enclosing key.
-  const walk = (v: unknown, withKeys = false, parent?: string) => {
-    if (!v || typeof v !== "object") return;
-    const o = v as Record<string, unknown>; // Arrays are indexed by their keys too.
-    for (const k of Object.keys(o)) {
-      const key = Array.isArray(o) ? parent : k;
-      if (typeof o[k] !== "string") walk(o[k], withKeys, key);
-      else str(o as Record<string, string>, k, withKeys && key !== undefined ? `${key}: ` : "");
-    }
-  };
-
-  switch (msg.role) {
-    case "system":
-      walk(msg.sections); // Named parts of the system prompt.
-    // falls through
-    case "user":
-    case "custom":
-    case "toolResult":
-    case "assistant":
-      // The cast only narrows `content`, which was just checked to be a string.
-      if (typeof msg.content === "string") str(msg as { content: string }, "content");
-      else blocks(msg.content);
-      break;
-    // These roles keep their text in dedicated fields instead of `content`.
-    case "bashExecution": {
-      // Pi includes the last two in the text when the output is truncated. The
-      // type adds fullOutputError, which pi 0.87.0 does not declare.
-      const bash: typeof msg & { fullOutputError?: string } = msg;
-      str(bash, "command");
-      str(bash, "output");
-      str(bash, "fullOutputPath");
-      str(bash, "fullOutputError");
-      break;
-    }
-    case "branchSummary":
-    case "compactionSummary":
-      str(msg, "summary");
-      break;
-    default:
-      msg satisfies never;
-  }
-}
-
-/**
- * View a session entry as a message that collect() understands. Mutates the
- * entry, so pass a clone.
- */
-function asMessage(entry: SessionEntry): Message | MessageView | null | undefined {
-  switch (entry.type) {
-    case "message":
-      return entry.message;
-    case "custom_message":
-      return Object.assign(entry, { role: "custom" as const });
-    case "branch_summary":
-    case "compaction":
-      return Object.assign(entry, { role: "branchSummary" as const });
-    case "context_edit":
-      return entry.replacement && Object.assign(entry.replacement, { role: "user" as const });
-    // These hold nothing that is summarized.
-    case "thinking_level_change":
-    case "model_change":
-    case "usage":
-    case "custom":
-    case "label":
-    case "session_info":
-      return;
-    default:
-      entry satisfies never;
-  }
-}
-
-/** Redact the messages in place. Returns how many strings were changed. */
+/** Redact the strings in place. Returns how many were changed. */
 async function redactAll(
   redactor: Redactor,
   status: Status,
   ctx: ExtensionContext,
-  messages: (Message | MessageView | null | undefined)[],
+  tasks: TextSlot[],
   signal?: AbortSignal,
 ): Promise<number> {
-  const tasks: Task[] = [];
-  for (const m of messages) collect(m, tasks);
   const timer = setTimeout(() => status.update(ctx, { scanning: true }), SCANNING_DELAY_MS);
   let results: string[];
   try {
@@ -218,7 +87,7 @@ export default function (pi: ExtensionAPI) {
   // system prompt and messages, which can be modified before they are sent.
   pi.on("context_with_system", async (event, ctx) => {
     try {
-      const changed = await redactAll(redactor, status, ctx, event.messages, ctx.signal);
+      const changed = await redactAll(redactor, status, ctx, event.messages.flatMap(slotsInMessage), ctx.signal);
       status.update(ctx, { health: "on", redacted: changed });
 
       // Returning undefined leaves the context as it is.
@@ -250,13 +119,17 @@ export default function (pi: ExtensionAPI) {
       // Clone, as these are the stored session messages.
       prep.messagesToSummarize = structuredClone(prep.messagesToSummarize);
       prep.turnPrefixMessages = structuredClone(prep.turnPrefixMessages);
-      const previous = { role: "compactionSummary" as const, summary: prep.previousSummary };
-      const instructions = { role: "compactionSummary" as const, summary: event.customInstructions };
+      const previous = { summary: prep.previousSummary };
+      const instructions = { summary: event.customInstructions };
       await redactAll(
         redactor,
         status,
         ctx,
-        [...prep.messagesToSummarize, ...prep.turnPrefixMessages, previous, instructions],
+        [
+          ...[...prep.messagesToSummarize, ...prep.turnPrefixMessages].flatMap(slotsInMessage),
+          ...slotInField(previous, "summary"),
+          ...slotInField(instructions, "summary"),
+        ],
         event.signal,
       );
       // The /compact instructions cannot be replaced.
@@ -274,8 +147,9 @@ export default function (pi: ExtensionAPI) {
     if (!prep.userWantsSummary) return;
     try {
       const entries = structuredClone(prep.entriesToSummarize);
-      const instructions = { role: "compactionSummary" as const, summary: prep.customInstructions };
-      await redactAll(redactor, status, ctx, [...entries.map(asMessage), instructions], event.signal);
+      const instructions = { summary: prep.customInstructions };
+      const slots = [...entries.flatMap(slotsInEntry), ...slotInField(instructions, "summary")];
+      await redactAll(redactor, status, ctx, slots, event.signal);
       // Pi keeps a reference to this array, so replace its contents, not the array.
       prep.entriesToSummarize.splice(0, entries.length, ...entries);
       return { customInstructions: instructions.summary };
