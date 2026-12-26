@@ -7,9 +7,10 @@ import type { ContextWithSystemEvent, SessionEntry } from "@earendil-works/pi-co
 /**
  * One string found in a message: its current value, context that is scanned
  * along with it, and a setter that writes a replacement back to where the string
- * came from.
+ * came from. `unrecognized` names the role or type of an enclosing object that
+ * we don't know, such as `message role "x"`.
  */
-export type TextSlot = { text: string; prefix: string; set: (v: string) => void };
+export type TextSlot = { text: string; prefix: string; set: (v: string) => void; unrecognized?: string };
 
 // Pi's message and content types. The switches over them end in `satisfies never`,
 // so that a role or block type added by pi fails the type check.
@@ -39,6 +40,14 @@ function slotsInNestedValues(value: unknown, withKeys = false, parent?: string):
   });
 }
 
+/**
+ * For a role or type added by a newer pi: every string in it, as we don't know
+ * which of them reach the model.
+ */
+function slotsInUnrecognized(value: unknown, unrecognized: string, withKeys: boolean): TextSlot[] {
+  return slotsInNestedValues(value, withKeys).map((slot) => ({ ...slot, unrecognized }));
+}
+
 function slotsInBlock(block: Exclude<Content, string>[number]): TextSlot[] {
   switch (block?.type) {
     case "text":
@@ -50,7 +59,7 @@ function slotsInBlock(block: Exclude<Content, string>[number]): TextSlot[] {
       return [];
     default:
       block satisfies never;
-      return slotsInNestedValues(block); // A block type added by a newer pi.
+      return slotsInUnrecognized(block, `content block type "${(block as { type: string } | null)?.type}"`, false);
   }
 }
 
@@ -62,7 +71,6 @@ function slotsInContent(holder: { content: Content }): TextSlot[] {
   return Array.isArray(content) ? content.flatMap(slotsInBlock) : [];
 }
 
-/** Unknown roles are ignored. */
 export function slotsInMessage(msg: Message | null | undefined): TextSlot[] {
   if (!msg) return [];
   switch (msg.role) {
@@ -91,7 +99,7 @@ export function slotsInMessage(msg: Message | null | undefined): TextSlot[] {
       return slotInField(msg, "summary");
     default:
       msg satisfies never;
-      return [];
+      return slotsInUnrecognized(msg, `message role "${(msg as { role: string }).role}"`, true);
   }
 }
 
@@ -116,6 +124,6 @@ export function slotsInEntry(entry: SessionEntry): TextSlot[] {
       return [];
     default:
       entry satisfies never;
-      return [];
+      return slotsInUnrecognized(entry, `session entry type "${(entry as { type: string }).type}"`, true);
   }
 }

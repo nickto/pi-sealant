@@ -372,3 +372,36 @@ test("a lone surrogate is not counted as a redaction", async () => {
   assert.ok(!JSON.stringify(res.messages).includes(TOKEN));
   assert.equal(calls.status.at(-1), "sealant: redacted 1 message part(s)");
 });
+
+test("unrecognized roles and block types are scanned, with one warning each", async () => {
+  const { handlers, ctx, calls } = await load();
+  const event = () => ({
+    messages: [
+      { role: "futureRole", payload: { api_key: KEYED } },
+      { role: "user", content: [{ type: "futureBlock", note: "clean" }] },
+    ],
+  });
+  const res = await handlers.context_with_system(event(), ctx);
+  assert.deepEqual(res.messages[0], { role: "futureRole", payload: { api_key: "[REDACTED]" } });
+  await handlers.context_with_system(event(), ctx);
+  assert.deepEqual(calls.levels, ["warning", "warning"]);
+  assert.match(calls.notify[0], /message role "futureRole"/);
+  assert.match(calls.notify[1], /content block type "futureBlock"/);
+  assert.ok(!calls.notify.join().includes(KEYED));
+});
+
+test("unrecognized session entry types are scanned and warned about", async () => {
+  const { handlers, ctx, calls } = await load();
+  const entriesToSummarize = [{ type: "future_entry", api_key: KEYED }];
+  await handlers.session_before_tree({ preparation: { userWantsSummary: true, entriesToSummarize } }, ctx);
+  assert.deepEqual(entriesToSummarize, [{ type: "future_entry", api_key: "[REDACTED]" }]);
+  assert.match(calls.notify[0], /session entry type "future_entry"/);
+});
+
+test("unrecognized roles in compaction input are warned about", async () => {
+  const { handlers, ctx, calls } = await load();
+  const prep = { messagesToSummarize: [{ role: "futureRole", text: TOKEN }], turnPrefixMessages: [] };
+  await handlers.session_before_compact({ preparation: prep }, ctx);
+  assert.ok(!JSON.stringify(prep).includes(TOKEN));
+  assert.match(calls.notify[0], /message role "futureRole"/);
+});

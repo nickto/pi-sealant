@@ -53,6 +53,8 @@ Other behavior:
   keyed by a SHA-256 of the text, so original secrets are not stored in the
   cache. It is never written to disk. Changes to the betterleaks config apply to
   already scanned text only after `/reload` or in a new session.
+- **Unrecognized types:** if a newer pi adds a message role, session entry type
+  or content block type, all its strings are scanned and you are warned once.
 - **Stored session is untouched:** only the outgoing request is redacted.
 - **Fixed placeholder:** secrets become `[REDACTED]`, so earlier messages stay
   byte-identical between turns (prompt cache friendly).

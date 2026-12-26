@@ -4,8 +4,11 @@ import { REPLACEMENT } from "./betterleaks.ts";
 import type { Redactor } from "./redact.ts";
 import { type Message, slotInField, slotsInEntry, slotsInMessage, type TextSlot } from "./text-slots.ts";
 
-/** Write the redacted strings back. Returns how many were changed. */
-async function redactSlots(redactor: Redactor, slots: TextSlot[], signal?: AbortSignal): Promise<number> {
+/**
+ * Write the redacted strings back. Returns how many were changed, and which
+ * unrecognized roles and types were among those scanned.
+ */
+async function redactSlots(redactor: Redactor, slots: TextSlot[], signal?: AbortSignal) {
   // Blank values are not scanned: a prefix alone holds nothing to redact.
   const inputs = slots.map(({ text, prefix }) => (text.trim() ? prefix + text : ""));
   const outputs = await redactor.redactMany(inputs, signal);
@@ -20,11 +23,12 @@ async function redactSlots(redactor: Redactor, slots: TextSlot[], signal?: Abort
     set(redacted);
     changed++;
   });
-  return changed;
+  const unrecognized = [...new Set(slots.flatMap((slot) => slot.unrecognized ?? []))];
+  return { changed, unrecognized };
 }
 
-/** Redacts the messages in place. Returns how many strings were changed. */
-export function redactMessages(redactor: Redactor, messages: Message[], signal?: AbortSignal): Promise<number> {
+/** Redacts the messages in place. */
+export function redactMessages(redactor: Redactor, messages: Message[], signal?: AbortSignal) {
   return redactSlots(redactor, messages.flatMap(slotsInMessage), signal);
 }
 
@@ -49,10 +53,11 @@ export async function redactCompaction(
     ...slotInField(previous, "summary"),
     ...slotInField(instructions, "summary"),
   ];
-  await redactSlots(redactor, slots, signal);
+  const { unrecognized } = await redactSlots(redactor, slots, signal);
   if (instructions.summary !== customInstructions) throw new Error("instructions contain a secret");
 
-  return { messagesToSummarize, turnPrefixMessages, previousSummary: previous.summary };
+  const redacted = { messagesToSummarize, turnPrefixMessages, previousSummary: previous.summary };
+  return { redacted, unrecognized };
 }
 
 /** Returns redacted copies of the branch summary input. */
@@ -64,6 +69,6 @@ export async function redactBranchSummary(
   const entries = structuredClone(preparation.entriesToSummarize);
   const instructions = { summary: preparation.customInstructions };
   const slots = [...entries.flatMap(slotsInEntry), ...slotInField(instructions, "summary")];
-  await redactSlots(redactor, slots, signal);
-  return { entries, customInstructions: instructions.summary };
+  const { unrecognized } = await redactSlots(redactor, slots, signal);
+  return { entries, customInstructions: instructions.summary, unrecognized };
 }
