@@ -7,52 +7,25 @@
  * cancelled and the original text is not sent.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { REPLACEMENT } from "./betterleaks.ts";
-import { createRedactor, type Redactor } from "./redact.ts";
+import { redactBranchSummary, redactCompaction, redactMessages } from "./conversation.ts";
+import { createRedactor } from "./redact.ts";
+import { detectsTestToken } from "./self-test.ts";
 import { createStatus, type Status } from "./status.ts";
-import { slotInField, slotsInEntry, slotsInMessage, type TextSlot } from "./text-slots.ts";
-
-// A dummy GitHub token for the self-test, split so secret scanners don't flag it.
-const TEST_TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
 
 // Show "scanning…" only for slow scans, such as when resuming a session. A normal
 // turn takes tens of ms, and showing it then would make the status flicker.
 const SCANNING_DELAY_MS = 200;
 
-/** Redact the strings in place. Returns how many were changed. */
-async function redactAll(
-  redactor: Redactor,
-  status: Status,
-  ctx: ExtensionContext,
-  tasks: TextSlot[],
-  signal?: AbortSignal,
-): Promise<number> {
+/** Run `work`, showing "scanning…" if it takes a while. */
+async function whileScanning<T>(status: Status, ctx: ExtensionContext, work: () => Promise<T>): Promise<T> {
   const timer = setTimeout(() => status.update(ctx, { scanning: true }), SCANNING_DELAY_MS);
-  let results: string[];
   try {
-    // Blank values are not scanned: a prefix alone holds nothing to redact.
-    const inputs = tasks.map((t) => (t.text.trim() ? t.prefix + t.text : ""));
-    results = (await redactor.redactMany(inputs, signal)).map((res, i) => {
-      const { text, prefix } = tasks[i];
-      if (!text.trim()) return text;
-      // If the prefix was altered, we cannot tell which part is the value, so
-      // drop all of it rather than corrupt it or let the original through.
-      return res.startsWith(prefix) ? res.slice(prefix.length) : REPLACEMENT;
-    });
+    return await work();
   } finally {
     clearTimeout(timer);
     // Also after a failed or aborted scan, so "scanning…" never gets stuck.
     if (status.scanning) status.update(ctx, { scanning: false });
   }
-
-  let changed = 0;
-  tasks.forEach((t, i) => {
-    if (results[i] !== t.text) {
-      t.set(results[i]);
-      changed++;
-    }
-  });
-  return changed;
 }
 
 /**
@@ -62,21 +35,18 @@ export default function (pi: ExtensionAPI) {
   const redactor = createRedactor();
   const status = createStatus();
 
-  // Check that betterleaks is available and detects a dummy token: with some
-  // configs it runs fine but has none of the default rules.
   pi.on("session_start", async (_event, ctx) => {
     try {
-      const res = await redactor.redact(`sealant self-test ${TEST_TOKEN}`);
+      const detected = await detectsTestToken(redactor);
       // Only warn, as a narrow config can be deliberate.
-      const missed = res.includes(TEST_TOKEN);
-      if (missed) {
+      if (!detected) {
         ctx.ui.notify(
           "sealant: betterleaks did not detect a test GitHub token, so secrets may reach the model. " +
             "If BETTERLEAKS_CONFIG is meant to add to the default rules, set `useDefault = true` under `[extend]`.",
           "warning",
         );
       }
-      status.update(ctx, { health: "on", selfTest: missed ? "missed" : "passed", redacted: 0 });
+      status.update(ctx, { health: "on", selfTest: detected ? "passed" : "missed", redacted: 0 });
     } catch (e) {
       status.update(ctx, { health: "blocking", selfTest: "error", redacted: 0 });
       ctx.ui.notify(`sealant: ${(e as Error).message}. All requests will be blocked.`, "error");
@@ -87,7 +57,7 @@ export default function (pi: ExtensionAPI) {
   // system prompt and messages, which can be modified before they are sent.
   pi.on("context_with_system", async (event, ctx) => {
     try {
-      const changed = await redactAll(redactor, status, ctx, event.messages.flatMap(slotsInMessage), ctx.signal);
+      const changed = await whileScanning(status, ctx, () => redactMessages(redactor, event.messages, ctx.signal));
       status.update(ctx, { health: "on", redacted: changed });
 
       // Returning undefined leaves the context as it is.
@@ -115,26 +85,11 @@ export default function (pi: ExtensionAPI) {
   // ignores errors thrown by handlers.
   pi.on("session_before_compact", async (event, ctx) => {
     try {
-      const prep = event.preparation;
-      // Clone, as these are the stored session messages.
-      prep.messagesToSummarize = structuredClone(prep.messagesToSummarize);
-      prep.turnPrefixMessages = structuredClone(prep.turnPrefixMessages);
-      const previous = { summary: prep.previousSummary };
-      const instructions = { summary: event.customInstructions };
-      await redactAll(
-        redactor,
-        status,
-        ctx,
-        [
-          ...[...prep.messagesToSummarize, ...prep.turnPrefixMessages].flatMap(slotsInMessage),
-          ...slotInField(previous, "summary"),
-          ...slotInField(instructions, "summary"),
-        ],
-        event.signal,
+      const { preparation, customInstructions, signal } = event;
+      const redacted = await whileScanning(status, ctx, () =>
+        redactCompaction(redactor, preparation, customInstructions, signal),
       );
-      // The /compact instructions cannot be replaced.
-      if (instructions.summary !== event.customInstructions) throw new Error("instructions contain a secret");
-      prep.previousSummary = previous.summary;
+      Object.assign(preparation, redacted);
     } catch (e) {
       // No error if the user cancelled.
       if (!event.signal?.aborted) ctx.ui.notify(`sealant: compaction blocked: ${(e as Error).message}`, "error");
@@ -146,13 +101,12 @@ export default function (pi: ExtensionAPI) {
     const prep = event.preparation;
     if (!prep.userWantsSummary) return;
     try {
-      const entries = structuredClone(prep.entriesToSummarize);
-      const instructions = { summary: prep.customInstructions };
-      const slots = [...entries.flatMap(slotsInEntry), ...slotInField(instructions, "summary")];
-      await redactAll(redactor, status, ctx, slots, event.signal);
+      const { entries, customInstructions } = await whileScanning(status, ctx, () =>
+        redactBranchSummary(redactor, prep, event.signal),
+      );
       // Pi keeps a reference to this array, so replace its contents, not the array.
       prep.entriesToSummarize.splice(0, entries.length, ...entries);
-      return { customInstructions: instructions.summary };
+      return { customInstructions };
     } catch (e) {
       // No error if the user cancelled.
       if (!event.signal?.aborted) ctx.ui.notify(`sealant: branch summary blocked: ${(e as Error).message}`, "error");
