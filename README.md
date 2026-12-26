@@ -26,11 +26,12 @@ pi -e npm:pi-sealant
 
 The extension subscribes to these events:
 
-- **`session_start`:** checks that betterleaks works. If it does not, you are
-  warned that all requests will be blocked. If later requests succeed anyway,
-  the status line still says that this check failed. If it works but misses a test GitHub
-  token, you get a warning, which also stays in the status line, and nothing is
-  blocked.
+- **`session_start`:** runs a smoke test, which checks that a sample GitHub token
+  in a message gets redacted. If betterleaks does not work, you are warned that
+  all requests will be blocked. If later requests succeed anyway, the status line
+  still says that the smoke test failed. If betterleaks works but does not redact
+  the token, you get a warning, which also stays in the status line, and nothing
+  is blocked.
 - **`context_with_system`:** runs before every agent request, on a copy of the
   conversation, and pipes the following through `betterleaks redact`:
   - system prompt (including AGENTS.md)

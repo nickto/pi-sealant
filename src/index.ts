@@ -9,11 +9,11 @@
 import type { ContextWithSystemEvent, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { redactBranchSummary, redactCompaction, redactMessages } from "./conversation.ts";
 import { createRedactor } from "./redact.ts";
-import { detectsTestToken } from "./self-test.ts";
+import { redactsSampleToken } from "./smoke-test.ts";
 import { createStatus } from "./status.ts";
 
-const TEST_TOKEN_MISSED =
-  "sealant: betterleaks did not detect a test GitHub token, so secrets may reach the model. " +
+const SAMPLE_TOKEN_MISSED =
+  "sealant: betterleaks did not redact a sample GitHub token, so secrets may reach the model. " +
   "If BETTERLEAKS_CONFIG is meant to add to the default rules, set `useDefault = true` under `[extend]`.";
 
 const unrecognizedWarning = (what: string) =>
@@ -52,12 +52,12 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
     const show = statusLine(ctx);
     try {
-      const detected = await detectsTestToken(redactor);
+      const redacted = await redactsSampleToken(redactor);
       // Only warn, as a narrow config can be deliberate.
-      if (!detected) ctx.ui.notify(TEST_TOKEN_MISSED, "warning");
-      status.update(show, { health: "on", selfTest: detected ? "passed" : "missed", redacted: 0 });
+      if (!redacted) ctx.ui.notify(SAMPLE_TOKEN_MISSED, "warning");
+      status.update(show, { health: "on", smokeTest: redacted ? "passed" : "missed", redacted: 0 });
     } catch (e) {
-      status.update(show, { health: "blocking", selfTest: "error", redacted: 0 });
+      status.update(show, { health: "blocking", smokeTest: "error", redacted: 0 });
       ctx.ui.notify(`sealant: ${(e as Error).message}. All requests will be blocked.`, "error");
     }
   });

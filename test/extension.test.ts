@@ -215,14 +215,14 @@ test("warns, without blocking, when the config drops the default rules", async (
     await handlers.session_start({}, ctx);
     assert.deepEqual(calls.levels, ["warning"]);
     assert.ok(!calls.notify[0].includes(TOKEN));
-    assert.equal(calls.status.at(-1), "sealant: on (test secret not detected)");
+    assert.equal(calls.status.at(-1), "sealant: on (sample secret not redacted)");
 
     await handlers.context_with_system({ messages: [{ role: "user", content: "hi" }] }, ctx);
-    assert.equal(calls.status.at(-1), "sealant: on (test secret not detected)");
+    assert.equal(calls.status.at(-1), "sealant: on (sample secret not redacted)");
 
     const res = await handlers.context_with_system({ messages: [{ role: "user", content: "internal-12345678" }] }, ctx);
     assert.equal(res.messages[0].content, "[REDACTED]");
-    assert.equal(calls.status.at(-1), "sealant: redacted 1 message part(s) (test secret not detected)");
+    assert.equal(calls.status.at(-1), "sealant: redacted 1 message part(s) (sample secret not redacted)");
     assert.equal(calls.notify.length, 1);
     assert.equal(calls.abort, 0);
   });
@@ -239,7 +239,7 @@ test("no warning when the default rules are in use", async () => {
   }
 });
 
-test("a self-test that could not run stays in the status after requests succeed again", async () => {
+test("a smoke test that could not run stays in the status after requests succeed again", async () => {
   const { handlers, ctx, calls } = await load();
   const path = process.env.PATH;
   process.env.PATH = "/nonexistent";
@@ -252,11 +252,27 @@ test("a self-test that could not run stays in the status after requests succeed 
   assert.equal(calls.status.at(-1), "sealant: BLOCKING (betterleaks unavailable)");
 
   await handlers.context_with_system({ messages: [{ role: "user", content: "hi" }] }, ctx);
-  assert.equal(calls.status.at(-1), "sealant: on (self-test failed)");
+  assert.equal(calls.status.at(-1), "sealant: on (smoke test failed)");
 
-  // The next session runs the self-test again.
+  // The next session runs the smoke test again.
   await handlers.session_start({}, ctx);
   assert.equal(calls.status.at(-1), "sealant: on");
+});
+
+test("the smoke test does not pass if the token is lost without being redacted", async () => {
+  const path = process.env.PATH;
+  const dir = await mkdtemp(join(tmpdir(), "sealant-"));
+  try {
+    await writeFile(join(dir, "betterleaks"), "#!/bin/sh\ncat >/dev/null\necho garbled\n", { mode: 0o755 });
+    process.env.PATH = `${dir}:${path}`;
+    const { handlers, ctx, calls } = await load();
+    await handlers.session_start({}, ctx);
+    assert.deepEqual(calls.levels, ["warning"]);
+    assert.equal(calls.status.at(-1), "sealant: on (sample secret not redacted)");
+  } finally {
+    process.env.PATH = path;
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 // Run `fn` with a stand-in betterleaks that is slow enough for "scanning…" to
@@ -290,7 +306,7 @@ test("the previous status is restored after a slow compaction or branch summary"
   await withSlowScanner("cat", async () => {
     const { handlers, ctx, calls } = await load();
     await handlers.session_start({}, ctx);
-    const status = "sealant: on (test secret not detected)";
+    const status = "sealant: on (sample secret not redacted)";
     assert.deepEqual(calls.status, [status]);
 
     const prep = { messagesToSummarize: [{ role: "user", content: "compact me" }], turnPrefixMessages: [] };
