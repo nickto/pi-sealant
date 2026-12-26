@@ -1,7 +1,8 @@
 /** Checks that a sample secret is redacted from a message, as in a real request. */
 import { REPLACEMENT } from "./betterleaks.ts";
-import { redactMessages } from "./conversation.ts";
+import { redactSlots } from "./conversation.ts";
 import type { Redactor } from "./redact.ts";
+import { slotsInMessage } from "./text-slots.ts";
 
 // A dummy GitHub token, split so secret scanners don't flag it.
 const SAMPLE_TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
@@ -13,6 +14,6 @@ const SAMPLE_TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
  */
 export async function redactsSampleToken(redactor: Redactor): Promise<boolean> {
   const message = { role: "user" as const, content: `sealant smoke test ${SAMPLE_TOKEN}`, timestamp: Date.now() };
-  await redactMessages(redactor, [message]);
+  await redactSlots(redactor, slotsInMessage(message));
   return message.content === `sealant smoke test ${REPLACEMENT}`;
 }

@@ -1,13 +1,15 @@
 /**
  * pi-sealant: a Pi extension that redacts secrets from the system prompt and
- * conversation before they are sent to the model. This module is the only one
- * that interacts with Pi. Scanning is done by betterleaks (see ./betterleaks.ts).
+ * conversation before they are sent to the model. This module registers the hooks
+ * and handles every event the same way. What differs between events is in ./events.ts.
+ * Scanning is done by betterleaks (see ./betterleaks.ts).
  *
  * It fails closed: if a scan fails, the run, compaction or branch summary is
  * cancelled and the original text is not sent.
  */
-import type { ContextWithSystemEvent, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { redactBranchSummary, redactCompaction, redactMessages } from "./conversation.ts";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { redactSlots } from "./conversation.ts";
+import { branchSummary, compaction, type EventAdapter, modelRequest } from "./events.ts";
 import { createRedactor } from "./redact.ts";
 import { redactsSampleToken } from "./smoke-test.ts";
 import { createStatus } from "./status.ts";
@@ -22,20 +24,17 @@ const unrecognizedWarning = (unrecognizedType: string) =>
 
 const statusLine = (ctx: ExtensionContext) => (text: string | undefined) => ctx.ui.setStatus("sealant", text);
 
-function notifyUnlessCancelled(ctx: ExtensionContext, signal: AbortSignal | undefined, what: string, error: unknown) {
-  if (!signal?.aborted) ctx.ui.notify(`sealant: ${what} blocked: ${(error as Error).message}`, "error");
-}
-
-/** Stand-ins for the original messages. Pi expects a system message first. */
-function blockedRequestMessages(): ContextWithSystemEvent["messages"] {
-  const timestamp = Date.now();
-  return [
-    { role: "system", content: "", timestamp },
-    { role: "user", content: "[sealant: request blocked because secret scanning failed]", timestamp },
-  ];
-}
-
 export default function (pi: ExtensionAPI) {
+  const { smokeTest, guard } = createSealant();
+
+  pi.on("session_start", (_event, ctx) => smokeTest(ctx));
+  pi.on("context_with_system", guard(modelRequest));
+  pi.on("session_before_compact", guard(compaction));
+  pi.on("session_before_tree", guard(branchSummary));
+}
+
+/** Holds the state shared by the hooks of one extension instance. */
+function createSealant() {
   const redactor = createRedactor();
   const status = createStatus();
   const warnedTypes = new Set<string>();
@@ -49,7 +48,7 @@ export default function (pi: ExtensionAPI) {
     }
   };
 
-  pi.on("session_start", async (_event, ctx) => {
+  const smokeTest = async (ctx: ExtensionContext) => {
     const show = statusLine(ctx);
     try {
       const redacted = await redactsSampleToken(redactor);
@@ -60,59 +59,32 @@ export default function (pi: ExtensionAPI) {
       status.update(show, { health: "blocking", smokeTest: "error", redacted: 0 });
       ctx.ui.notify(`sealant: ${(e as Error).message}. All requests will be blocked.`, "error");
     }
-  });
+  };
 
-  // "context_with_system" is fired before each model call with a deep copy of the
-  // system prompt and messages, which can be modified before they are sent.
-  pi.on("context_with_system", async ({ messages }, ctx) => {
-    const show = statusLine(ctx);
-    try {
-      const { changed, unrecognizedTypes } = await status.whileScanning(show, () =>
-        redactMessages(redactor, messages, ctx.signal),
-      );
-      warnUnrecognizedTypes(ctx, unrecognizedTypes);
-      status.update(show, { health: "on", redacted: changed });
+  /** A hook that redacts the event's text, or blocks the event if that fails. */
+  const guard =
+    <E extends { type: string; signal?: AbortSignal }, R>(adapter: EventAdapter<E, R>) =>
+    async (event: E, ctx: ExtensionContext): Promise<R | undefined> => {
+      const show = statusLine(ctx);
+      const signal = event.signal ?? ctx.signal;
+      try {
+        const prepared = adapter.prepare(event);
+        if (!prepared) return undefined;
+        const { changed, unrecognizedTypes } = await status.whileScanning(show, () =>
+          redactSlots(redactor, prepared.slots, signal),
+        );
+        const result = prepared.apply(changed);
+        warnUnrecognizedTypes(ctx, unrecognizedTypes);
+        if (adapter.updatesStatus) status.update(show, { health: "on", redacted: changed });
+        return result;
+      } catch (e) {
+        // Before block(), which can abort the signal.
+        if (!signal?.aborted) {
+          ctx.ui.notify(`sealant: ${adapter.what} blocked: ${(e as Error).message}`, "error");
+        }
+        return adapter.block(ctx);
+      }
+    };
 
-      // Returning undefined leaves the context as it is.
-      return changed > 0 ? { messages } : undefined;
-    } catch (e) {
-      // Fail closed: stop the run and make sure nothing original can be sent.
-      notifyUnlessCancelled(ctx, ctx.signal, "request", e); // Before abort(), which aborts the signal.
-      ctx.abort();
-      // Just in case the abort doesn't work (it should), these are sent instead.
-      return { messages: blockedRequestMessages() };
-    }
-  });
-
-  // Compaction and branch summaries call the model without the hook above, so
-  // their input is redacted here. Cancelling is the only way to fail closed: Pi
-  // ignores errors thrown by handlers.
-  pi.on("session_before_compact", async ({ preparation, customInstructions, signal }, ctx) => {
-    try {
-      const { redacted, unrecognizedTypes } = await status.whileScanning(statusLine(ctx), () =>
-        redactCompaction(redactor, preparation, customInstructions, signal),
-      );
-      warnUnrecognizedTypes(ctx, unrecognizedTypes);
-      Object.assign(preparation, redacted);
-    } catch (e) {
-      notifyUnlessCancelled(ctx, signal, "compaction", e);
-      return { cancel: true };
-    }
-  });
-
-  pi.on("session_before_tree", async ({ preparation, signal }, ctx) => {
-    if (!preparation.userWantsSummary) return;
-    try {
-      const { entries, customInstructions, unrecognizedTypes } = await status.whileScanning(statusLine(ctx), () =>
-        redactBranchSummary(redactor, preparation, signal),
-      );
-      warnUnrecognizedTypes(ctx, unrecognizedTypes);
-      // Pi keeps a reference to this array, so replace its contents, not the array.
-      preparation.entriesToSummarize.splice(0, entries.length, ...entries);
-      return { customInstructions };
-    } catch (e) {
-      notifyUnlessCancelled(ctx, signal, "branch summary", e);
-      return { cancel: true };
-    }
-  });
+  return { smokeTest, guard };
 }
