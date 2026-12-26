@@ -12,13 +12,11 @@
     "url": "git+https://github.com/nickto/pi-sealant.git"
   },
   "files": [
-    "index.ts",
-    "redact.ts",
-    "status.ts"
+    "src"
   ],
   "pi": {
     "extensions": [
-      "./index.ts"
+      "./src/index.ts"
     ]
   },
   "scripts": {

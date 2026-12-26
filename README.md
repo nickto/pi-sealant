@@ -128,7 +128,7 @@ To install from a local checkout:
 ```sh
 pi install .
 # or try it once:
-pi -e ./index.ts
+pi -e ./src/index.ts
 ```
 
 ### Tests

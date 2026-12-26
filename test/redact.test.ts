@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRedactor, SEPARATOR } from "../redact.ts";
+import { createRedactor, SEPARATOR } from "../src/redact.ts";
 
 const TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
 

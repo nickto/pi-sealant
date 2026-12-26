@@ -7,7 +7,7 @@ import { join } from "node:path";
 const TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
 
 async function load() {
-  const mod = await import("../index.ts?" + Math.random());
+  const mod = await import("../src/index.ts?" + Math.random());
   const handlers: Record<string, Function> = {};
   mod.default({ on: (e: string, h: Function) => (handlers[e] = h) });
   const calls = { notify: [] as string[], levels: [] as string[], status: [] as string[], abort: 0 };
