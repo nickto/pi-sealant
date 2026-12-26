@@ -3,13 +3,12 @@
 A minimal [pi](https://github.com/earendil-works/pi) extension that scans the
 system prompt, messages and tool output with
 [betterleaks](https://github.com/betterleaks/betterleaks) before they reach the
-LLM and replaces detected secrets with `[REDACTED]`. See
-[Limitations](#limitations) for what
-is not scanned.
+LLM and replaces detected secrets with `[REDACTED]`.
 
-> **Scope:** This is a thin, best-effort wrapper for accidental secret
-> exposure. It is not a security boundary against deliberate evasion, and it
-> does not attempt to prevent a model from decoding data itself.
+It is deliberately just a thin wrapper around betterleaks. It catches secrets
+that end up in the context by accident; it will not stop a model that is trying
+to get around it. See [Limitations](#limitations) for what is not scanned and
+for known bypasses.
 
 ## Install
 
