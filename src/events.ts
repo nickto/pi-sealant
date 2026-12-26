@@ -1,7 +1,7 @@
 /**
  * Converts each Pi event that leads to a model call to redactable text slots, and
  * the redacted text back to what Pi expects. What happens in between is the same
- * for all of them (see ./index.ts).
+ * for all of them (see ./sealant.ts).
  */
 import type {
   ContextEventResult,
