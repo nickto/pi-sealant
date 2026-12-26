@@ -1,4 +1,5 @@
-/** The status line: what is known so far, and the text shown for it. */
+/** What the user sees in Pi: the status line and notifications. */
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 type State = {
   // Undefined until the first smoke test or request finishes.
@@ -9,9 +10,6 @@ type State = {
   redacted: number;
   scanning: boolean;
 };
-
-/** Displays the status line, or clears it if there is no text. */
-type Show = (text: string | undefined) => void;
 
 // Show "scanning…" only for slow scans, such as when resuming a session. A normal
 // turn takes tens of ms, and showing it then would make the status flicker.
@@ -27,26 +25,46 @@ function renderStatus({ health, smokeTest, redacted, scanning }: State): string 
   return status;
 }
 
-/** Holds the state of one extension instance. */
-export function createStatus() {
-  const state: State = { health: undefined, smokeTest: undefined, redacted: 0, scanning: false };
+export type Ui = ReturnType<typeof createUi>;
 
-  const update = (show: Show, patch: Partial<State>) => {
+/** Holds the state of one extension instance. */
+export function createUi() {
+  const state: State = { health: undefined, smokeTest: undefined, redacted: 0, scanning: false };
+  const warnedTypes = new Set<string>();
+
+  const notify = (ctx: ExtensionContext, message: string, level: "warning" | "error") =>
+    ctx.ui.notify(`sealant: ${message}`, level);
+
+  const updateStatus = (ctx: ExtensionContext, patch: Partial<State>) => {
     Object.assign(state, patch);
-    show(renderStatus(state));
+    ctx.ui.setStatus("sealant", renderStatus(state));
   };
 
   /** Run `work`, showing "scanning…" if it takes a while. */
-  const whileScanning = async <T>(show: Show, work: () => Promise<T>): Promise<T> => {
-    const timer = setTimeout(() => update(show, { scanning: true }), SCANNING_DELAY_MS);
+  const whileScanning = async <T>(ctx: ExtensionContext, work: () => Promise<T>): Promise<T> => {
+    const timer = setTimeout(() => updateStatus(ctx, { scanning: true }), SCANNING_DELAY_MS);
     try {
       return await work();
     } finally {
       clearTimeout(timer);
       // Also after a failed or aborted scan, so "scanning…" never gets stuck.
-      if (state.scanning) update(show, { scanning: false });
+      if (state.scanning) updateStatus(ctx, { scanning: false });
     }
   };
 
-  return { update, whileScanning };
+  /** Warns once per type, as the same history is scanned before every model call. */
+  const warnUnrecognizedTypes = (ctx: ExtensionContext, slots: { unrecognizedType?: string }[]) => {
+    for (const { unrecognizedType } of slots) {
+      if (!unrecognizedType || warnedTypes.has(unrecognizedType)) continue;
+      warnedTypes.add(unrecognizedType);
+      notify(
+        ctx,
+        `unrecognized ${unrecognizedType}, probably from a newer Pi. All its text is scanned, ` +
+          "but secrets could be missed or the request could break. Check for a pi-sealant update.",
+        "warning",
+      );
+    }
+  };
+
+  return { notify, updateStatus, whileScanning, warnUnrecognizedTypes };
 }

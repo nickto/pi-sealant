@@ -1,8 +1,10 @@
 /**
- * Finds the redactable strings in Pi's messages and session entries. Thinking
- * blocks and images are left untouched.
+ * Converts Pi's messages and session entries to a list of strings, and writes the
+ * redacted strings back to where they came from. Thinking blocks and images are
+ * left untouched.
  */
 import type { ContextWithSystemEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { REPLACEMENT } from "./redact.ts";
 
 /**
  * One string found in a message: its current value, context that is scanned
@@ -14,7 +16,7 @@ export type TextSlot = { text: string; prefix: string; set: (v: string) => void;
 
 // Pi's message and content types. The switches over them end in `satisfies never`,
 // so that a role or block type added by Pi fails the type check.
-export type Message = ContextWithSystemEvent["messages"][number];
+type Message = ContextWithSystemEvent["messages"][number];
 type Content = Extract<Message, { content: unknown }>["content"];
 
 /** The slot for `holder[key]`, or nothing if that is not a string. */
@@ -126,4 +128,25 @@ export function slotsInEntry(entry: SessionEntry): TextSlot[] {
       entry satisfies never;
       return slotsInUnrecognized(entry, `session entry type "${(entry as { type: string }).type}"`, true);
   }
+}
+
+/** The strings to redact, one per slot. */
+export function textsOf(slots: TextSlot[]): string[] {
+  // Blank values are not scanned: a prefix alone holds nothing to redact.
+  return slots.map(({ text, prefix }) => (text.trim() ? prefix + text : ""));
+}
+
+/** Writes the redacted `textsOf(slots)` back in place. Returns how many were changed. */
+export function putBack(slots: TextSlot[], redactedTexts: string[]): number {
+  let changed = 0;
+  slots.forEach(({ text, prefix, set }, i) => {
+    if (!text.trim()) return;
+    // If the prefix was altered, we cannot tell which part is the value, so
+    // drop all of it rather than corrupt it or let the original through.
+    const redacted = redactedTexts[i].startsWith(prefix) ? redactedTexts[i].slice(prefix.length) : REPLACEMENT;
+    if (redacted === text) return;
+    set(redacted);
+    changed++;
+  });
+  return changed;
 }
