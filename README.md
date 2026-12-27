@@ -10,9 +10,7 @@ that end up in the context by accident; it will not stop a model that is trying
 to get around it.
 
 > [!WARNING]
-> Work in progress: the extension is being rewritten and currently **fails
-> open**. If a scan fails (betterleaks is missing, errors or takes more than 10
-> seconds), Pi reports the error and sends the text anyway, possibly unredacted.
+> Work in progress: the extension is being rewritten.
 
 ## Install
 
@@ -38,6 +36,10 @@ pi -e npm:pi-sealant
 - **`/tree` branch summaries** (`session_before_tree`): redacts the entries
   being summarized and the custom instructions.
 
+If a scan fails (betterleaks is missing, errors or takes more than 10 seconds),
+Sealant shows an error and aborts the run; compaction and branch summaries are
+also cancelled. The unredacted text is not sent.
+
 Secrets become `[REDACTED]`. Every string is scanned again on each request, with
 one `betterleaks` process per string, so long sessions get slower. For now, each
 hook also shows a notification with its name.
@@ -61,7 +63,6 @@ regex = '''internal-[0-9]{8}'''
 
 ## Limitations
 
-- A failed scan does not block anything (see the warning at the top).
 - Only secrets matched by betterleaks' rules are caught. Each string is scanned
   on its own, so a rule that needs a key name such as `password` may miss a
   value in tool-call arguments.

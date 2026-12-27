@@ -4,11 +4,10 @@
  * Pi is about to send to strings, redacts them, and puts them back.
  *
  * It fails closed: if a scan fails, the run, compaction or branch summary is
- * cancelled and the original text is not sent.
+ * cancelled and the original text is not sent. Pi catches errors thrown by a
+ * hook and carries on, so `failClosed` catches them and cancels instead.
  *
  * TODO:
- * - context_with_system fails open: Pi catches errors thrown by the handler and
- *   sends the messages anyway, unredacts if the error came before the splice.
  * - Handle unhandled message roles properly instead of only throwing, e.g.
  *   warn the user that Pi has changed its internals.
  */
@@ -199,9 +198,6 @@ async function contextWithSystemHook(
   event: ContextWithSystemEvent,
   ctx: ExtensionContext,
 ) {
-  ctx.ui.notify("context_with_system", "info");
-  // ctx.ui.notify(JSON.stringify(event, null, 2), "info");
-
   // Relevant event fields:
   // - event.messages: system prompt and conversation.
   const { messages } = event;
@@ -279,9 +275,36 @@ async function sessionBeforeTreeHook(
   return { customInstructions: redactString(preparation.customInstructions) };
 }
 
+/**
+ * Wraps a hook so that, if it throws, the run is aborted and `onFailure` is
+ * returned to Pi.
+ */
+function failClosed<E, R, F>(
+  hook: (event: E, ctx: ExtensionContext) => Promise<R>,
+  onFailure: F,
+) {
+  return async (event: E, ctx: ExtensionContext): Promise<R | F> => {
+    try {
+      return await hook(event, ctx); // Without `await`, rejections slip past.
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      ctx.ui.notify(`Sealant aborted, could not redact: ${reason}`, "error");
+      ctx.ui.setStatus("sealant", "Sealant: ERROR");
+      ctx.abort();
+      return onFailure;
+    }
+  };
+}
+
 export default function (pi: ExtensionAPI) {
   pi.on("session_start", sessionStartHook);
-  pi.on("context_with_system", contextWithSystemHook);
-  pi.on("session_before_compact", sessionBeforeCompactHook);
-  pi.on("session_before_tree", sessionBeforeTreeHook);
+  pi.on("context_with_system", failClosed(contextWithSystemHook, undefined));
+  pi.on(
+    "session_before_compact",
+    failClosed(sessionBeforeCompactHook, { cancel: true }),
+  );
+  pi.on(
+    "session_before_tree",
+    failClosed(sessionBeforeTreeHook, { cancel: true }),
+  );
 }

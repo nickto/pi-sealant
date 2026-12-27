@@ -217,3 +217,48 @@ test("redacts every kind of entry that goes into a branch summary", async () => 
     { type: "compaction", summary: `d ${REPLACEMENT}` },
   ]);
 });
+
+// Failures
+
+/** A ctx that records whether the hook aborted. */
+function abortSpy() {
+  const spy = { aborted: false, ui: ctx.ui, abort: () => {} };
+  spy.abort = () => (spy.aborted = true);
+  return spy;
+}
+
+// An unknown role makes redaction throw.
+const unredactable = { role: "unknown" };
+
+test("aborts the run if a message cannot be redacted", async () => {
+  const spy = abortSpy();
+
+  await hooks.context_with_system({ messages: [unredactable] }, spy);
+
+  assert.equal(spy.aborted, true);
+});
+
+test("aborts and cancels compaction if redaction fails", async () => {
+  const spy = abortSpy();
+  const preparation = {
+    messagesToSummarize: [unredactable],
+    turnPrefixMessages: [],
+  };
+
+  const result = await hooks.session_before_compact({ preparation }, spy);
+
+  assert.deepEqual(result, { cancel: true });
+  assert.equal(spy.aborted, true);
+});
+
+test("aborts and cancels the branch summary if redaction fails", async () => {
+  const spy = abortSpy();
+  const preparation = {
+    entriesToSummarize: [{ type: "message", message: unredactable }],
+  };
+
+  const result = await hooks.session_before_tree({ preparation }, spy);
+
+  assert.deepEqual(result, { cancel: true });
+  assert.equal(spy.aborted, true);
+});
