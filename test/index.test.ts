@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import extension from "../src/index.ts";
+import { REPLACEMENT } from "../src/betterleaks.ts";
 
 // A fake GitHub token, split so that secret scanners don't flag this file.
 const TOKEN = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
@@ -32,9 +33,9 @@ test("redacts a system message, including its sections and added tools", async (
 
   assert.deepEqual(result, {
     role: "system",
-    content: "prompt [REDACTED]",
-    sections: { agents: "section [REDACTED]" },
-    toolsAdded: [{ name: "deploy", description: "tool [REDACTED]" }],
+    content: `prompt ${REPLACEMENT}`,
+    sections: { agents: `section ${REPLACEMENT}` },
+    toolsAdded: [{ name: "deploy", description: `tool ${REPLACEMENT}` }],
   });
 });
 
@@ -44,7 +45,7 @@ test("redacts a user message with string content", async () => {
     content: `token ${TOKEN}`,
   });
 
-  assert.deepEqual(result, { role: "user", content: "token [REDACTED]" });
+  assert.deepEqual(result, { role: "user", content: `token ${REPLACEMENT}` });
 });
 
 test("redacts text blocks in a user message and leaves images alone", async () => {
@@ -57,7 +58,7 @@ test("redacts text blocks in a user message and leaves images alone", async () =
 
   assert.deepEqual(result, {
     role: "user",
-    content: [{ type: "text", text: "token [REDACTED]" }, image],
+    content: [{ type: "text", text: `token ${REPLACEMENT}` }, image],
   });
 });
 
@@ -71,7 +72,7 @@ test("redacts a block in a custom message", async () => {
   assert.deepEqual(result, {
     role: "custom",
     customType: "note",
-    content: [{ type: "text", text: "token [REDACTED]" }],
+    content: [{ type: "text", text: `token ${REPLACEMENT}` }],
   });
 });
 
@@ -85,7 +86,7 @@ test("redacts a tool result", async () => {
   assert.deepEqual(result, {
     role: "toolResult",
     toolName: "read",
-    content: [{ type: "text", text: "KEY=[REDACTED]" }],
+    content: [{ type: "text", text: `KEY=${REPLACEMENT}` }],
   });
 });
 
@@ -102,9 +103,9 @@ test("redacts text, thinking and tool call blocks in an assistant message", asyn
   assert.deepEqual(result, {
     role: "assistant",
     content: [
-      { type: "text", text: "text [REDACTED]" },
-      { type: "thinking", thinking: "thought [REDACTED]" },
-      { type: "toolCall", name: "bash", arguments: { command: "echo [REDACTED]" } },
+      { type: "text", text: `text ${REPLACEMENT}` },
+      { type: "thinking", thinking: `thought ${REPLACEMENT}` },
+      { type: "toolCall", name: "bash", arguments: { command: `echo ${REPLACEMENT}` } },
     ],
   });
 });
@@ -127,7 +128,7 @@ test("redacts deeply nested tool call arguments and keeps other values", async (
       {
         type: "toolCall",
         name: "deploy",
-        arguments: { env: [{ value: "[REDACTED]" }], retries: 3, force: true, tag: null },
+        arguments: { env: [{ value: REPLACEMENT }], retries: 3, force: true, tag: null },
       },
     ],
   });
@@ -142,8 +143,8 @@ test("redacts the command and output of a bash execution", async () => {
 
   assert.deepEqual(result, {
     role: "bashExecution",
-    command: "echo [REDACTED]",
-    output: "[REDACTED]\n",
+    command: `echo ${REPLACEMENT}`,
+    output: `${REPLACEMENT}\n`,
   });
 });
 
@@ -151,7 +152,7 @@ test("redacts branch and compaction summaries", async () => {
   for (const role of ["branchSummary", "compactionSummary"]) {
     const result = await redactMessage({ role, summary: `saw ${TOKEN}` });
 
-    assert.deepEqual(result, { role, summary: "saw [REDACTED]" });
+    assert.deepEqual(result, { role, summary: `saw ${REPLACEMENT}` });
   }
 });
 
@@ -176,9 +177,9 @@ test("redacts everything that goes into compaction", async () => {
 
   assert.equal(result, undefined); // Compaction goes ahead.
   assert.deepEqual(preparation, {
-    messagesToSummarize: [{ role: "user", content: "old [REDACTED]" }],
-    turnPrefixMessages: [{ role: "user", content: "recent [REDACTED]" }],
-    previousSummary: "summary [REDACTED]",
+    messagesToSummarize: [{ role: "user", content: `old ${REPLACEMENT}` }],
+    turnPrefixMessages: [{ role: "user", content: `recent ${REPLACEMENT}` }],
+    previousSummary: `summary ${REPLACEMENT}`,
   });
 });
 
@@ -208,11 +209,11 @@ test("redacts every kind of entry that goes into a branch summary", async () => 
 
   const result = await hooks.session_before_tree({ preparation }, ctx);
 
-  assert.deepEqual(result, { customInstructions: "focus on [REDACTED]" });
+  assert.deepEqual(result, { customInstructions: `focus on ${REPLACEMENT}` });
   assert.deepEqual(preparation.entriesToSummarize, [
-    { type: "message", message: { role: "user", content: "a [REDACTED]" } },
-    { type: "custom_message", content: "b [REDACTED]" },
-    { type: "branch_summary", summary: "c [REDACTED]" },
-    { type: "compaction", summary: "d [REDACTED]" },
+    { type: "message", message: { role: "user", content: `a ${REPLACEMENT}` } },
+    { type: "custom_message", content: `b ${REPLACEMENT}` },
+    { type: "branch_summary", summary: `c ${REPLACEMENT}` },
+    { type: "compaction", summary: `d ${REPLACEMENT}` },
   ]);
 });
