@@ -97,6 +97,9 @@ export function addEntryStrings(
     batch.add(entry, "summary");
   } else if (entry.type === "custom_message") {
     addContentStrings(entry, batch);
+  } else if (entry.type === "context_edit") {
+    // Null hides the target entry, so there is nothing to redact.
+    if (entry.replacement) addContentStrings(entry.replacement, batch);
   }
 }
 

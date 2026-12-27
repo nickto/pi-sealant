@@ -202,6 +202,8 @@ test("redacts every kind of entry that goes into a branch summary", async () => 
       { type: "custom_message", content: `b ${TOKEN}` },
       { type: "branch_summary", summary: `c ${TOKEN}` },
       { type: "compaction", summary: `d ${TOKEN}` },
+      { type: "context_edit", replacement: { content: `e ${TOKEN}` } },
+      { type: "context_edit", replacement: null },
     ],
     customInstructions: `focus on ${TOKEN}`,
   };
@@ -214,6 +216,8 @@ test("redacts every kind of entry that goes into a branch summary", async () => 
     { type: "custom_message", content: `b ${REPLACEMENT}` },
     { type: "branch_summary", summary: `c ${REPLACEMENT}` },
     { type: "compaction", summary: `d ${REPLACEMENT}` },
+    { type: "context_edit", replacement: { content: `e ${REPLACEMENT}` } },
+    { type: "context_edit", replacement: null },
   ]);
 });
 
