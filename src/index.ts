@@ -12,7 +12,16 @@
  * - Handle unhandled message roles properly instead of only throwing, e.g.
  *   warn the user that Pi has changed its internals.
  */
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type {
+  AgentMessage,
+  CustomAgentMessages,
+} from "@earendil-works/pi-agent-core";
+import type {
+  AssistantMessage,
+  SystemMessage,
+  ToolResultMessage,
+  UserMessage,
+} from "@earendil-works/pi-ai";
 import {
   type ContextWithSystemEvent,
   type ExtensionAPI,
@@ -32,31 +41,20 @@ type Block = Exclude<
 function redactAgentMessage(message: AgentMessage): AgentMessage {
   switch (message.role) {
     case "system":
-      return {
-        ...message,
-        content: maskContent(message.content),
-        ...(message.sections && { sections: maskStrings(message.sections) }),
-        ...(message.toolsAdded && {
-          toolsAdded: maskStrings(message.toolsAdded),
-        }),
-      };
+      return redactSystemMessage(message);
     case "user":
-      return { ...message, content: maskContent(message.content) };
+      return redactUserMessage(message);
     case "custom":
-      return { ...message, content: maskContent(message.content) };
+      return redactCustomMessage(message);
     case "toolResult":
-      return { ...message, content: message.content.map(maskBlock) };
+      return redactToolResultMessage(message);
     case "assistant":
-      return { ...message, content: message.content.map(maskBlock) };
+      return redactAssistantMessage(message);
     case "bashExecution":
-      return {
-        ...message,
-        command: maskText(message.command),
-        output: maskText(message.output),
-      };
+      return redactBashExecutionMessage(message);
     case "branchSummary":
     case "compactionSummary":
-      return { ...message, summary: maskText(message.summary) };
+      return redactSummaryMessage(message);
     default: {
       // `never` makes typecheck fail if Pi's types gain a role not listed above.
       const unhandled: never = message;
@@ -64,6 +62,54 @@ function redactAgentMessage(message: AgentMessage): AgentMessage {
       throw new Error(`pi-sealant: unhandled message role "${role}"`);
     }
   }
+}
+
+function redactSystemMessage(message: SystemMessage): SystemMessage {
+  return {
+    ...message,
+    content: maskContent(message.content),
+    ...(message.sections && { sections: maskStrings(message.sections) }),
+    ...(message.toolsAdded && {
+      toolsAdded: maskStrings(message.toolsAdded),
+    }),
+  };
+}
+
+function redactUserMessage(message: UserMessage): UserMessage {
+  return { ...message, content: maskContent(message.content) };
+}
+
+function redactCustomMessage(
+  message: CustomAgentMessages["custom"],
+): CustomAgentMessages["custom"] {
+  return { ...message, content: maskContent(message.content) };
+}
+
+function redactToolResultMessage(
+  message: ToolResultMessage,
+): ToolResultMessage {
+  return { ...message, content: message.content.map(maskBlock) };
+}
+
+function redactAssistantMessage(message: AssistantMessage): AssistantMessage {
+  return { ...message, content: message.content.map(maskBlock) };
+}
+
+function redactBashExecutionMessage(
+  message: CustomAgentMessages["bashExecution"],
+): CustomAgentMessages["bashExecution"] {
+  return {
+    ...message,
+    command: maskText(message.command),
+    output: maskText(message.output),
+  };
+}
+
+// Branch and compaction summaries both keep their text in `summary`.
+function redactSummaryMessage(
+  message: CustomAgentMessages["branchSummary" | "compactionSummary"],
+): CustomAgentMessages["branchSummary" | "compactionSummary"] {
+  return { ...message, summary: maskText(message.summary) };
 }
 
 function maskContent<T extends Block>(content: string | T[]): string | T[] {
