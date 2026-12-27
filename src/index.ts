@@ -22,8 +22,8 @@ import {
   isRedactionWorking,
 } from "./betterleaks.ts";
 import {
-  collectEntry,
-  collectMessage,
+  addEntryStrings,
+  addMessageStrings,
   redactList,
   redactString,
 } from "./redaction.ts";
@@ -70,7 +70,7 @@ async function contextWithSystemHook(
 ) {
   // Relevant event fields:
   // - event.messages: system prompt and conversation.
-  return { messages: redactList(event.messages, collectMessage) };
+  return { messages: redactList(event.messages, addMessageStrings) };
 }
 
 async function sessionBeforeCompactHook(
@@ -86,11 +86,11 @@ async function sessionBeforeCompactHook(
 
   preparation.messagesToSummarize = redactList(
     preparation.messagesToSummarize,
-    collectMessage,
+    addMessageStrings,
   );
   preparation.turnPrefixMessages = redactList(
     preparation.turnPrefixMessages,
-    collectMessage,
+    addMessageStrings,
   );
   preparation.previousSummary = redactString(preparation.previousSummary);
 
@@ -115,7 +115,7 @@ async function sessionBeforeTreeHook(
   // - event.preparation.customInstructions: extra summary instructions.
   const { preparation } = event;
 
-  const redacted = redactList(preparation.entriesToSummarize, collectEntry);
+  const redacted = redactList(preparation.entriesToSummarize, addEntryStrings);
 
   // Replace the contents, not the array: Pi holds its own reference to it.
   preparation.entriesToSummarize.splice(

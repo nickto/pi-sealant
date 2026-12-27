@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 export const REPLACEMENT = "[REDACTED]";
 
 // Built from pieces so that reading this file doesn't put the marker into the
-// conversation, which would turn off batching (see `redactAll`).
+// conversation, which would turn off batching (see `runBetterleaksBatched`).
 const MARKER = "_".repeat(3) + "SEALANT_DELIMITER" + "_".repeat(3);
 
 // The newlines matter: without them a secret next to the marker can be missed.
@@ -24,14 +24,14 @@ export function isBetterleaksAvailable(): boolean {
 }
 
 /**
- * Whether `redact` removes a known fake secret. Catches a misconfiguration, such
+ * Whether `runBetterleaks` removes a known fake secret. Catches a misconfiguration, such
  * as BETTERLEAKS_CONFIG pointing at a config that misses it.
  */
 export function isRedactionWorking(): boolean {
   // A fake GitHub token, split so that secret scanners don't flag this file.
   const fakeToken = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
   try {
-    const redacted = redact(`sealant test with fake token ${fakeToken}.`);
+    const redacted = runBetterleaks(`sealant test with fake token ${fakeToken}.`);
     return redacted === `sealant test with fake token ${REPLACEMENT}.`;
   } catch {
     return false;
@@ -48,7 +48,7 @@ export class BetterleaksError extends Error {
  * CLI. Throws BetterleaksError if betterleaks cannot be run, times out or exits
  * with an error.
  */
-export function redact(text: string): string {
+export function runBetterleaks(text: string): string {
   // --whole matches secrets across betterleaks' internal chunk boundaries.
   const args = ["redact", "--whole", "--replacement", REPLACEMENT];
   try {
@@ -77,13 +77,13 @@ export function redact(text: string): string {
  * a string already contains the marker, or a match swallowed a delimiter (for
  * example, a private key that starts in one string and ends in another).
  */
-export function redactAll(texts: string[]): string[] {
+export function runBetterleaksBatched(texts: string[]): string[] {
   if (texts.length === 0) return [];
 
   if (!texts.some((text) => text.includes(MARKER))) {
-    const parts = redact(texts.join(DELIMITER)).split(DELIMITER);
+    const parts = runBetterleaks(texts.join(DELIMITER)).split(DELIMITER);
     if (parts.length === texts.length) return parts;
   }
 
-  return texts.map(redact);
+  return texts.map(runBetterleaks);
 }
