@@ -32,6 +32,7 @@ import {
   type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { redact } from "./betterleaks.ts";
 
 /**
  * One element of a message's content array. Pi has this union, but doesn't
@@ -148,9 +149,9 @@ function redactNested<T>(value: T): T {
   return value;
 }
 
-/** Placeholder for plain strings. `undefined` stays `undefined`. */
+/** Redacts a plain string. `undefined` stays `undefined`. */
 function redactString<T extends string | undefined>(text: T): T {
-  return text;
+  return (text === undefined ? text : redact(text)) as T;
 }
 
 async function sessionStartHook(
