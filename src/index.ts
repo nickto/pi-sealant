@@ -111,9 +111,13 @@ async function sessionBeforeTreeHook(
   ctx: ExtensionContext,
 ) {
   // Relevant event fields:
+  // - event.preparation.userWantsSummary: whether anything goes to a model.
   // - event.preparation.entriesToSummarize: entries of the branch being left.
   // - event.preparation.customInstructions: extra summary instructions.
   const { preparation } = event;
+
+  // Pi fires this on every navigation. Without a summary, nothing is sent.
+  if (!preparation.userWantsSummary) return undefined;
 
   const redacted = redactList(preparation.entriesToSummarize, addEntryStrings);
 

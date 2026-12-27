@@ -201,6 +201,7 @@ test("cancels compaction if the custom instructions contain a secret", async () 
 
 test("redacts every kind of entry that goes into a branch summary", async () => {
   const preparation = {
+    userWantsSummary: true,
     entriesToSummarize: [
       { type: "message", message: { role: "user", content: `a ${TOKEN}` } },
       { type: "custom_message", content: `b ${TOKEN}` },
@@ -234,7 +235,10 @@ test("accepts entries that hold nothing to summarize", async () => {
     "label",
     "session_info",
   ];
-  const preparation = { entriesToSummarize: types.map((type) => ({ type })) };
+  const preparation = {
+    userWantsSummary: true,
+    entriesToSummarize: types.map((type) => ({ type })),
+  };
 
   const result = await hooks.session_before_tree({ preparation }, ctx);
 
@@ -243,6 +247,19 @@ test("accepts entries that hold nothing to summarize", async () => {
     preparation.entriesToSummarize,
     types.map((type) => ({ type })),
   );
+});
+
+test("skips the scan if no branch summary was requested", async () => {
+  const spy = abortSpy();
+  const preparation = {
+    userWantsSummary: false,
+    entriesToSummarize: [{ type: "message", message: unredactable }],
+  };
+
+  const result = await hooks.session_before_tree({ preparation }, spy);
+
+  assert.equal(result, undefined); // Navigation goes ahead.
+  assert.equal(spy.aborted, false);
 });
 
 // Failures
@@ -296,6 +313,7 @@ test("aborts and cancels compaction if redaction fails", async () => {
 test("aborts and cancels the branch summary if redaction fails", async () => {
   const spy = abortSpy();
   const preparation = {
+    userWantsSummary: true,
     entriesToSummarize: [{ type: "message", message: unredactable }],
   };
 
@@ -316,7 +334,10 @@ test("aborts the run on an unknown content block", async () => {
 
 test("aborts and cancels the branch summary on an unknown entry", async () => {
   const spy = abortSpy();
-  const preparation = { entriesToSummarize: [{ type: "unknown" }] };
+  const preparation = {
+    userWantsSummary: true,
+    entriesToSummarize: [{ type: "unknown" }],
+  };
 
   const result = await hooks.session_before_tree({ preparation }, spy);
 

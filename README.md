@@ -37,7 +37,8 @@ pi -e npm:pi-sealant
   summary. Custom `/compact` instructions cannot be rewritten, so if they
   contain a secret, the compaction is cancelled with a warning.
 - **`/tree` branch summaries** (`session_before_tree`): redacts the entries
-  being summarized and the custom instructions.
+  being summarized and the custom instructions. Nothing is scanned if no summary
+  was requested.
 
 If a scan fails (betterleaks is missing, errors or takes more than 10 seconds),
 Sealant shows an error and aborts the run; compaction and branch summaries are
