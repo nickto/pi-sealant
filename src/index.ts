@@ -70,12 +70,7 @@ async function contextWithSystemHook(
 ) {
   // Relevant event fields:
   // - event.messages: system prompt and conversation.
-  const { messages } = event;
-
-  const redacted = redactList(messages, collectMessage);
-
-  messages.splice(0, messages.length, ...redacted);
-  return undefined;
+  return { messages: redactList(event.messages, collectMessage) };
 }
 
 async function sessionBeforeCompactHook(

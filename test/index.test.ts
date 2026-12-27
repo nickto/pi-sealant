@@ -16,9 +16,8 @@ const ctx = { ui: { notify: () => {}, setStatus: () => {} } };
 
 /** Runs one message through the context hook and returns what would be sent. */
 async function redactMessage(message: object) {
-  const messages = [message];
-  await hooks.context_with_system({ messages }, ctx);
-  return messages[0];
+  const result = await hooks.context_with_system({ messages: [message] }, ctx);
+  return result.messages[0];
 }
 
 // Each message role
