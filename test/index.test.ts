@@ -221,6 +221,26 @@ test("redacts every kind of entry that goes into a branch summary", async () => 
   ]);
 });
 
+test("accepts entries that hold nothing to summarize", async () => {
+  const types = [
+    "thinking_level_change",
+    "model_change",
+    "usage",
+    "custom",
+    "label",
+    "session_info",
+  ];
+  const preparation = { entriesToSummarize: types.map((type) => ({ type })) };
+
+  const result = await hooks.session_before_tree({ preparation }, ctx);
+
+  assert.deepEqual(result, { customInstructions: undefined });
+  assert.deepEqual(
+    preparation.entriesToSummarize,
+    types.map((type) => ({ type })),
+  );
+});
+
 // Failures
 
 /** A ctx that records whether the hook aborted. */
@@ -259,6 +279,25 @@ test("aborts and cancels the branch summary if redaction fails", async () => {
   const preparation = {
     entriesToSummarize: [{ type: "message", message: unredactable }],
   };
+
+  const result = await hooks.session_before_tree({ preparation }, spy);
+
+  assert.deepEqual(result, { cancel: true });
+  assert.equal(spy.aborted, true);
+});
+
+test("aborts the run on an unknown content block", async () => {
+  const spy = abortSpy();
+  const message = { role: "user", content: [{ type: "unknown" }] };
+
+  await hooks.context_with_system({ messages: [message] }, spy);
+
+  assert.equal(spy.aborted, true);
+});
+
+test("aborts and cancels the branch summary on an unknown entry", async () => {
+  const spy = abortSpy();
+  const preparation = { entriesToSummarize: [{ type: "unknown" }] };
 
   const result = await hooks.session_before_tree({ preparation }, spy);
 

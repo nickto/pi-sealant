@@ -91,15 +91,35 @@ export function addEntryStrings(
   entry: SessionBeforeTreeEvent["preparation"]["entriesToSummarize"][number],
   batch: RedactionBatch,
 ): void {
-  if (entry.type === "message") {
-    addMessageStrings(entry.message, batch);
-  } else if (entry.type === "branch_summary" || entry.type === "compaction") {
-    batch.add(entry, "summary");
-  } else if (entry.type === "custom_message") {
-    addContentStrings(entry, batch);
-  } else if (entry.type === "context_edit") {
-    // Null hides the target entry, so there is nothing to redact.
-    if (entry.replacement) addContentStrings(entry.replacement, batch);
+  switch (entry.type) {
+    case "message":
+      addMessageStrings(entry.message, batch);
+      break;
+    case "branch_summary":
+    case "compaction":
+      batch.add(entry, "summary");
+      break;
+    case "custom_message":
+      addContentStrings(entry, batch);
+      break;
+    case "context_edit":
+      // Null hides the target entry, so there is nothing to redact.
+      if (entry.replacement) addContentStrings(entry.replacement, batch);
+      break;
+    // These hold nothing to summarize.
+    case "thinking_level_change":
+    case "model_change":
+    case "usage":
+    case "custom":
+    case "label":
+    case "session_info":
+      break;
+    default: {
+      // As in `addMessageStrings`.
+      const unhandled: never = entry;
+      const { type } = unhandled as { type: string };
+      throw new Error(`pi-sealant: unhandled session entry type "${type}"`);
+    }
   }
 }
 
@@ -127,6 +147,14 @@ function addBlockStrings(block: Block, batch: RedactionBatch): void {
     case "toolCall":
       addNestedStrings(block.arguments, batch);
       break;
+    case "image":
+      break;
+    default: {
+      // As in `addMessageStrings`.
+      const unhandled: never = block;
+      const { type } = unhandled as { type: string };
+      throw new Error(`pi-sealant: unhandled content block type "${type}"`);
+    }
   }
 }
 
