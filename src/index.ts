@@ -6,10 +6,6 @@
  * It fails closed: if a scan fails, the run, compaction or branch summary is
  * cancelled and the original text is not sent. Pi catches errors thrown by a
  * hook and carries on, so `failClosed` catches them and cancels instead.
- *
- * TODO:
- * - Handle unhandled message roles properly instead of only throwing, e.g.
- *   warn the user that Pi has changed its internals.
  */
 import type {
   AgentMessage,
