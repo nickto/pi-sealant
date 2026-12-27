@@ -35,9 +35,21 @@ const RENDER_WAIT_MS = 120;
 // The status to go back to after a scan.
 let status: string | undefined;
 
+// How many secrets were redacted in the last request. Not a running total: every
+// request scans the whole conversation again.
+let lastRedactedCount = 0;
+
 function setStatus(ctx: ExtensionContext, text: string): void {
   status = text;
-  ctx.ui.setStatus("sealant", text);
+  lastRedactedCount = 0;
+  showStatus(ctx);
+}
+
+function showStatus(ctx: ExtensionContext): void {
+  const noun = lastRedactedCount === 1 ? "secret" : "secrets";
+  const suffix =
+    lastRedactedCount > 0 ? `, ${lastRedactedCount} ${noun} redacted` : "";
+  ctx.ui.setStatus("sealant", status && status + suffix);
 }
 
 /**
@@ -92,7 +104,12 @@ async function contextWithSystemHook(
   // Relevant event fields:
   // - event.messages: system prompt and conversation.
   await showScanning(ctx);
-  return { messages: redactList(event.messages, addMessageStrings) };
+  const { items, redactedCount } = redactList(
+    event.messages,
+    addMessageStrings,
+  );
+  lastRedactedCount = redactedCount; // Shown by `failClosed`.
+  return { messages: items };
 }
 
 async function sessionBeforeCompactHook(
@@ -111,11 +128,11 @@ async function sessionBeforeCompactHook(
   preparation.messagesToSummarize = redactList(
     preparation.messagesToSummarize,
     addMessageStrings,
-  );
+  ).items;
   preparation.turnPrefixMessages = redactList(
     preparation.turnPrefixMessages,
     addMessageStrings,
-  );
+  ).items;
   preparation.previousSummary = redactString(preparation.previousSummary);
 
   // Pi ignores edits to this one and offers no way to return a replacement.
@@ -145,7 +162,10 @@ async function sessionBeforeTreeHook(
 
   await showScanning(ctx);
 
-  const redacted = redactList(preparation.entriesToSummarize, addEntryStrings);
+  const { items: redacted } = redactList(
+    preparation.entriesToSummarize,
+    addEntryStrings,
+  );
 
   // Replace the contents, not the array: Pi holds its own reference to it.
   preparation.entriesToSummarize.splice(
@@ -196,7 +216,7 @@ function failClosed<E, R, F>(
       ctx.abort();
       return onFailure();
     } finally {
-      ctx.ui.setStatus("sealant", status); // Clears "scanning…".
+      showStatus(ctx); // Replaces "scanning…".
     }
   };
 }

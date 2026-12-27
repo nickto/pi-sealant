@@ -364,3 +364,28 @@ test("shows a status while scanning, then restores the previous one", async () =
   assert.equal(statuses[0], "Sealant: scanning…");
   assert.equal(statuses.at(-1), "Sealant: ERROR");
 });
+
+test("shows how many secrets were redacted in the last request", async () => {
+  let shown: string | undefined;
+  const ui = {
+    notify: () => {},
+    setStatus: (_key: string, text: string) => (shown = text),
+  };
+  const uiCtx = { ui, abort: () => {} };
+  const secret = { role: "user", content: `${REPLACEMENT} ${TOKEN} and ${TOKEN}` };
+  const single = { role: "user", content: `token ${TOKEN}` };
+  const harmless = { role: "user", content: `already ${REPLACEMENT}` };
+  await hooks.session_start({}, uiCtx);
+
+  // The same conversation again doesn't add up.
+  for (let i = 0; i < 2; i++) {
+    await hooks.context_with_system({ messages: [secret, harmless, secret] }, uiCtx);
+    assert.equal(shown, "Sealant: on, 4 secrets redacted");
+  }
+
+  await hooks.context_with_system({ messages: [single] }, uiCtx);
+  assert.equal(shown, "Sealant: on, 1 secret redacted");
+
+  await hooks.context_with_system({ messages: [harmless] }, uiCtx);
+  assert.equal(shown, "Sealant: on");
+});

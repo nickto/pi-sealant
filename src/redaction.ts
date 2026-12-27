@@ -4,7 +4,11 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionBeforeTreeEvent } from "@earendil-works/pi-coding-agent";
-import { runBetterleaks, runBetterleaksBatched } from "./betterleaks.ts";
+import {
+  REPLACEMENT,
+  runBetterleaks,
+  runBetterleaksBatched,
+} from "./betterleaks.ts";
 
 /**
  * One element of a message's content array. Pi has this union, but doesn't
@@ -25,29 +29,45 @@ class RedactionBatch {
     if (typeof parent[key] === "string") this.stringLocations.push({ parent, key });
   }
 
-  /** Redacts every registered string. */
-  redactInPlace(): void {
+  /** Redacts every registered string. Returns how many secrets it replaced. */
+  redactInPlace(): number {
     const texts = this.stringLocations.map(({ parent, key }) => parent[key]);
     const redacted = runBetterleaksBatched(texts);
     this.stringLocations.forEach(({ parent, key }, i) => {
       parent[key] = redacted[i];
     });
+    return texts.reduce(
+      (sum, text, i) => sum + countRedactions(text, redacted[i]),
+      0,
+    );
   }
 }
 
 /**
- * Returns a redacted copy of `items`, using one batch. `addStrings` registers the
- * strings of one item. The originals are left untouched.
+ * How many secrets were replaced in one string. The same secret twice counts as
+ * two. Leaves out any REPLACEMENT that was already in the text.
+ */
+function countRedactions(before: string, after: string): number {
+  if (before === after) return 0;
+  const count = (text: string) => text.split(REPLACEMENT).length - 1;
+  // At least 1, in case a match included a REPLACEMENT that was already there.
+  return Math.max(1, count(after) - count(before));
+}
+
+/**
+ * Returns a redacted copy of `items`, using one batch, and how many secrets
+ * were replaced. `addStrings` registers the strings of one item. The originals
+ * are left untouched.
  */
 export function redactList<T>(
   items: T[],
   addStrings: (item: T, batch: RedactionBatch) => void,
-): T[] {
+): { items: T[]; redactedCount: number } {
   const copy = structuredClone(items);
   const batch = new RedactionBatch();
   for (const item of copy) addStrings(item, batch);
-  batch.redactInPlace();
-  return copy;
+  const redactedCount = batch.redactInPlace();
+  return { items: copy, redactedCount };
 }
 
 /** Redacts a single string. `undefined` stays `undefined`. */
