@@ -29,7 +29,7 @@ type Block = Exclude<
 >[number];
 
 // Masks one message, returning a new object and leaving the original untouched.
-function maskAgentMessage(message: AgentMessage): AgentMessage {
+function redactAgentMessage(message: AgentMessage): AgentMessage {
   switch (message.role) {
     case "system":
       return {
@@ -123,7 +123,7 @@ async function contextWithSystemHook(
   const { messages } = event;
 
   // No clone needed: Pi already passes a copy to this hook.
-  const masked = messages.map(maskAgentMessage);
+  const masked = messages.map(redactAgentMessage);
 
   messages.splice(0, messages.length, ...masked);
   return undefined;
@@ -145,10 +145,10 @@ async function sessionBeforeCompactHook(
 
   // No clone needed: masking returns new objects.
   preparation.messagesToSummarize = preparation.messagesToSummarize.map(
-    maskAgentMessage,
+    redactAgentMessage,
   );
   preparation.turnPrefixMessages = preparation.turnPrefixMessages.map(
-    maskAgentMessage,
+    redactAgentMessage,
   );
   preparation.previousSummary = maskText(preparation.previousSummary);
 
@@ -177,7 +177,7 @@ async function sessionBeforeTreeHook(
       if (entry.type === "message") {
         return {
           ...entry,
-          message: maskAgentMessage(entry.message),
+          message: redactAgentMessage(entry.message),
         };
       }
       if (entry.type === "branch_summary" || entry.type === "compaction") {
