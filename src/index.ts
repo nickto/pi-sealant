@@ -6,123 +6,98 @@
  * It fails closed: if a scan fails, the run, compaction or branch summary is
  * cancelled and the original text is not sent.
  */
-import type {
-  ContextWithSystemEvent,
-  ExtensionAPI,
-  ExtensionContext,
-  SessionBeforeTreeResult,
-} from "@earendil-works/pi-coding-agent";
-import { createRedactor } from "./redact.ts";
-import { smokeTest } from "./smoke-test.ts";
-import { putBack, slotInField, slotsInEntry, slotsInMessage, type TextSlot, textsOf } from "./text-slots.ts";
-import { createUi } from "./ui.ts";
+import { type ContextWithSystemEvent, type ExtensionAPI, isToolCallEventType } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 
-/** Redacts the slots in place. Returns how many were changed. */
-type RedactSlots = (slots: TextSlot[]) => Promise<number>;
+type Messages = ContextWithSystemEvent["messages"];
 
-interface Hook<R> {
-  /** Redacts the event's text and hands it to Pi. The event is blocked if this throws. */
-  run(redact: RedactSlots): Promise<R | undefined>;
-  /** Makes sure that nothing original is sent. */
-  block(): R;
+// Placeholder: returns the same messages. Put your masking here later.
+function mask(messages: Messages): Messages {
+  return messages;
 }
 
-/** Stand-ins for the original messages. Pi expects a system message first. */
-function blockedRequestMessages(): ContextWithSystemEvent["messages"] {
-  const timestamp = Date.now();
-  return [
-    { role: "system", content: "", timestamp },
-    { role: "user", content: "[sealant: request blocked because secret scanning failed]", timestamp },
-  ];
+// Placeholder for plain strings. `undefined` stays `undefined`.
+function maskText<T extends string | undefined>(text: T): T {
+  return text;
 }
 
 export default function (pi: ExtensionAPI) {
-  const redactor = createRedactor();
-  const ui = createUi();
+  pi.on("session_start", async (_event, ctx) => {
+    ctx.ui.notify("session_start", "info");
+    return undefined;
+  });
 
-  /** Runs a hook, or blocks the event if that fails. `what` names the event to the user. */
-  const guard = async <R>(
-    what: string,
-    event: { type: string; signal?: AbortSignal },
-    ctx: ExtensionContext,
-    { run, block }: Hook<R>,
-  ): Promise<R | undefined> => {
-    const signal = event.signal ?? ctx.signal;
-    try {
-      return await run(async (slots) => {
-        const redacted = await ui.whileScanning(ctx, () => redactor.redactMany(textsOf(slots), signal));
-        ui.warnUnrecognizedTypes(ctx, slots);
-        return putBack(slots, redacted);
-      });
-    } catch (e) {
-      // Before block(), which can abort the signal.
-      if (!signal?.aborted) ui.notify(ctx, `${what} blocked: ${(e as Error).message}`, "error");
-      return block();
+  // Relevant event fields:
+  // - event.messages: system prompt and conversation.
+  pi.on("context_with_system", async (event, ctx) => {
+    ctx.ui.notify("context_with_system", "info");
+    ctx.ui.notify(JSON.stringify(event, null, 2), "info");
+
+    const { messages } = event;
+
+    // No clone needed: Pi already passes a copy to this hook.
+    const masked = mask(messages);
+
+    // Replace the contents, as in session_before_tree.
+    messages.splice(0, messages.length, ...masked);
+
+    return undefined;
+  });
+
+  // Relevant event fields:
+  // - event.preparation.messagesToSummarize: history being compacted.
+  // - event.preparation.turnPrefixMessages: start of a split turn.
+  // - event.preparation.previousSummary: summary from the last compaction.
+  // - event.customInstructions: text after /compact.
+  pi.on("session_before_compact", async (event, ctx) => {
+    ctx.ui.notify("session_before_compact", "info");
+
+    const { preparation } = event;
+
+    // Clone first: these are your stored session messages.
+    preparation.messagesToSummarize = mask(structuredClone(preparation.messagesToSummarize));
+    preparation.turnPrefixMessages = mask(structuredClone(preparation.turnPrefixMessages));
+    preparation.previousSummary = maskText(preparation.previousSummary);
+
+    // Pi ignores edits to this one and offers no way to return a replacement.
+    if (maskText(event.customInstructions) !== event.customInstructions) {
+      return { cancel: true };
     }
-  };
 
-  pi.on("session_start", (_event, ctx) => smokeTest(redactor, ui, ctx));
+    return undefined; // Pi runs its own summarizer on the edited preparation.
+  });
 
-  // Fired before each model call with a deep copy of the system prompt and
-  // messages, which can be modified before they are sent.
-  pi.on("context_with_system", (event, ctx) =>
-    guard("request", event, ctx, {
-      async run(redact) {
-        const { messages } = event;
-        const changed = await redact(messages.flatMap(slotsInMessage));
-        ui.updateStatus(ctx, { health: "on", redacted: changed });
-        // Returning undefined leaves the context as it is.
-        return changed > 0 ? { messages } : undefined;
-      },
-      block() {
-        ctx.abort();
-        // Just in case the abort doesn't work (it should), these are sent instead.
-        return { messages: blockedRequestMessages() };
-      },
-    }),
-  );
+  // Relevant event fields:
+  // - event.preparation.entriesToSummarize: entries of the branch being left.
+  // - event.preparation.customInstructions: extra summary instructions.
+  pi.on("session_before_tree", async (event, ctx) => {
+    ctx.ui.notify("session_before_tree", "info");
 
-  // Compaction and branch summaries call the model without the event above, so
-  // their input is redacted separately. Cancelling is the only way to fail closed:
-  // Pi ignores errors thrown by handlers.
+    const { preparation } = event;
 
-  pi.on("session_before_compact", (event, ctx) =>
-    guard("compaction", event, ctx, {
-      async run(redact) {
-        const { preparation, customInstructions } = event;
-        // Clone, as these are the stored session messages.
-        const messagesToSummarize = structuredClone(preparation.messagesToSummarize);
-        const turnPrefixMessages = structuredClone(preparation.turnPrefixMessages);
-        const previous = { summary: preparation.previousSummary };
-        const instructions = { text: customInstructions };
-        await redact([
-          ...[...messagesToSummarize, ...turnPrefixMessages].flatMap(slotsInMessage),
-          ...slotInField(previous, "summary"),
-          ...slotInField(instructions, "text"),
-        ]);
-        // Pi offers no way to replace these.
-        if (instructions.text !== customInstructions) throw new Error("instructions contain a secret");
-        Object.assign(preparation, { messagesToSummarize, turnPrefixMessages, previousSummary: previous.summary });
-        return undefined;
-      },
-      block: () => ({ cancel: true }),
-    }),
-  );
+    const masked = structuredClone(preparation.entriesToSummarize).map((entry) => {
+      if (entry.type === "message") {
+        return { ...entry, message: mask([entry.message])[0] };
+      }
+      if (entry.type === "branch_summary" || entry.type === "compaction") {
+        return { ...entry, summary: maskText(entry.summary) };
+      }
+      if (entry.type === "custom_message") {
+        // The content is either a string or a list of text and image blocks.
+        const content =
+          typeof entry.content === "string"
+            ? maskText(entry.content)
+            : entry.content.map((block) => (block.type === "text" ? { ...block, text: maskText(block.text) } : block));
+        return { ...entry, content };
+      }
+      return entry;
+    });
 
-  pi.on("session_before_tree", (event, ctx) =>
-    guard<SessionBeforeTreeResult>("branch summary", event, ctx, {
-      async run(redact) {
-        const { preparation } = event;
-        if (!preparation.userWantsSummary) return undefined;
-        // Clone, as these are the stored session entries.
-        const entries = structuredClone(preparation.entriesToSummarize);
-        const instructions = { text: preparation.customInstructions };
-        await redact([...entries.flatMap(slotsInEntry), ...slotInField(instructions, "text")]);
-        // Pi keeps a reference to this array, so replace its contents, not the array.
-        preparation.entriesToSummarize.splice(0, entries.length, ...entries);
-        return { customInstructions: instructions.text };
-      },
-      block: () => ({ cancel: true }),
-    }),
-  );
+    // Replace the contents, not the array: Pi holds its own reference to it.
+    preparation.entriesToSummarize.splice(0, preparation.entriesToSummarize.length, ...masked);
+
+    // Returned, because Pi doesn't re-read this one from `preparation`.
+    return { customInstructions: maskText(preparation.customInstructions) };
+  });
+
 }
