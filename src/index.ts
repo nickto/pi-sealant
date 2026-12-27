@@ -14,8 +14,12 @@
  */
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
+  type ContextWithSystemEvent,
   type ExtensionAPI,
   type ExtensionContext,
+  type SessionBeforeCompactEvent,
+  type SessionBeforeTreeEvent,
+  type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
@@ -99,97 +103,114 @@ function maskText<T extends string | undefined>(text: T): T {
   return text;
 }
 
+async function sessionStartHook(
+  _event: SessionStartEvent,
+  ctx: ExtensionContext,
+) {
+  ctx.ui.notify("session_start", "info");
+  return undefined;
+}
+
+// Relevant event fields:
+// - event.messages: system prompt and conversation.
+async function contextWithSystemHook(
+  event: ContextWithSystemEvent,
+  ctx: ExtensionContext,
+) {
+  ctx.ui.notify("context_with_system", "info");
+  // ctx.ui.notify(JSON.stringify(event, null, 2), "info");
+
+  const { messages } = event;
+
+  // No clone needed: Pi already passes a copy to this hook.
+  const masked = messages.map(maskAgentMessage);
+
+  messages.splice(0, messages.length, ...masked);
+  return undefined;
+}
+
+// Relevant event fields:
+// - event.preparation.messagesToSummarize: history being compacted.
+// - event.preparation.turnPrefixMessages: start of a split turn.
+// - event.preparation.previousSummary: summary from the last compaction.
+// - event.customInstructions: text after /compact.
+async function sessionBeforeCompactHook(
+  event: SessionBeforeCompactEvent,
+  ctx: ExtensionContext,
+) {
+  ctx.ui.notify("session_before_compact", "info");
+
+  const { preparation } = event;
+
+  // No clone needed: masking returns new objects.
+  preparation.messagesToSummarize = preparation.messagesToSummarize.map(
+    maskAgentMessage,
+  );
+  preparation.turnPrefixMessages = preparation.turnPrefixMessages.map(
+    maskAgentMessage,
+  );
+  preparation.previousSummary = maskText(preparation.previousSummary);
+
+  // Pi ignores edits to this one and offers no way to return a replacement.
+  if (maskText(event.customInstructions) !== event.customInstructions) {
+    return { cancel: true };
+  }
+
+  return undefined; // Pi runs its own summarizer on the edited preparation.
+}
+
+// Relevant event fields:
+// - event.preparation.entriesToSummarize: entries of the branch being left.
+// - event.preparation.customInstructions: extra summary instructions.
+async function sessionBeforeTreeHook(
+  event: SessionBeforeTreeEvent,
+  ctx: ExtensionContext,
+) {
+  ctx.ui.notify("session_before_tree", "info");
+
+  const { preparation } = event;
+
+  const masked = preparation.entriesToSummarize.map(
+    (entry) => {
+      if (entry.type === "message") {
+        return {
+          ...entry,
+          message: maskAgentMessage(entry.message),
+        };
+      }
+      if (entry.type === "branch_summary" || entry.type === "compaction") {
+        return { ...entry, summary: maskText(entry.summary) };
+      }
+      if (entry.type === "custom_message") {
+        // The content is either a string or a list of text and image blocks.
+        const content =
+          typeof entry.content === "string"
+            ? maskText(entry.content)
+            : entry.content.map((block) =>
+                block.type === "text"
+                  ? { ...block, text: maskText(block.text) }
+                  : block,
+              );
+        return { ...entry, content };
+      }
+      return entry;
+    },
+  );
+
+  // Replace the contents, not the array: Pi holds its own reference to it.
+  preparation.entriesToSummarize.splice(
+    0,
+    preparation.entriesToSummarize.length,
+    ...masked,
+  );
+
+  // Returned, because Pi doesn't re-read this one from `preparation`.
+  return { customInstructions: maskText(preparation.customInstructions) };
+}
+
 export default function (pi: ExtensionAPI) {
-  pi.on("session_start", async (_event, ctx: ExtensionContext) => {
-    ctx.ui.notify("session_start", "info");
-    return undefined;
-  });
-
-  // Relevant event fields:
-  // - event.messages: system prompt and conversation.
-  pi.on("context_with_system", async (event, ctx: ExtensionContext) => {
-    ctx.ui.notify("context_with_system", "info");
-    // ctx.ui.notify(JSON.stringify(event, null, 2), "info");
-
-    const { messages } = event;
-
-    // No clone needed: Pi already passes a copy to this hook.
-    const masked = messages.map(maskAgentMessage);
-
-    messages.splice(0, messages.length, ...masked);
-    return undefined;
-  });
-
-  // Relevant event fields:
-  // - event.preparation.messagesToSummarize: history being compacted.
-  // - event.preparation.turnPrefixMessages: start of a split turn.
-  // - event.preparation.previousSummary: summary from the last compaction.
-  // - event.customInstructions: text after /compact.
-  pi.on("session_before_compact", async (event, ctx: ExtensionContext) => {
-    ctx.ui.notify("session_before_compact", "info");
-
-    const { preparation } = event;
-
-    // No clone needed: masking returns new objects.
-    preparation.messagesToSummarize = preparation.messagesToSummarize.map(
-      maskAgentMessage,
-    );
-    preparation.turnPrefixMessages = preparation.turnPrefixMessages.map(
-      maskAgentMessage,
-    );
-    preparation.previousSummary = maskText(preparation.previousSummary);
-
-    // Pi ignores edits to this one and offers no way to return a replacement.
-    if (maskText(event.customInstructions) !== event.customInstructions) {
-      return { cancel: true };
-    }
-
-    return undefined; // Pi runs its own summarizer on the edited preparation.
-  });
-
-  // Relevant event fields:
-  // - event.preparation.entriesToSummarize: entries of the branch being left.
-  // - event.preparation.customInstructions: extra summary instructions.
-  pi.on("session_before_tree", async (event, ctx: ExtensionContext) => {
-    ctx.ui.notify("session_before_tree", "info");
-
-    const { preparation } = event;
-
-    const masked = preparation.entriesToSummarize.map(
-      (entry) => {
-        if (entry.type === "message") {
-          return {
-            ...entry,
-            message: maskAgentMessage(entry.message),
-          };
-        }
-        if (entry.type === "branch_summary" || entry.type === "compaction") {
-          return { ...entry, summary: maskText(entry.summary) };
-        }
-        if (entry.type === "custom_message") {
-          // The content is either a string or a list of text and image blocks.
-          const content =
-            typeof entry.content === "string"
-              ? maskText(entry.content)
-              : entry.content.map((block) =>
-                  block.type === "text"
-                    ? { ...block, text: maskText(block.text) }
-                    : block,
-                );
-          return { ...entry, content };
-        }
-        return entry;
-      },
-    );
-
-    // Replace the contents, not the array: Pi holds its own reference to it.
-    preparation.entriesToSummarize.splice(
-      0,
-      preparation.entriesToSummarize.length,
-      ...masked,
-    );
-
-    // Returned, because Pi doesn't re-read this one from `preparation`.
-    return { customInstructions: maskText(preparation.customInstructions) };
-  });
+  pi.on("session_start", sessionStartHook);
+  pi.on("context_with_system", contextWithSystemHook);
+  pi.on("session_before_compact", sessionBeforeCompactHook);
+  pi.on("session_before_tree", sessionBeforeTreeHook);
 }
