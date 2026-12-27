@@ -130,13 +130,13 @@ export default function (pi: ExtensionAPI) {
 
     const { preparation } = event;
 
-    // Clone first: these are your stored session messages.
-    preparation.messagesToSummarize = structuredClone(
-      preparation.messagesToSummarize,
-    ).map(maskAgentMessage);
-    preparation.turnPrefixMessages = structuredClone(
-      preparation.turnPrefixMessages,
-    ).map(maskAgentMessage);
+    // No clone needed: masking returns new objects.
+    preparation.messagesToSummarize = preparation.messagesToSummarize.map(
+      maskAgentMessage,
+    );
+    preparation.turnPrefixMessages = preparation.turnPrefixMessages.map(
+      maskAgentMessage,
+    );
     preparation.previousSummary = maskText(preparation.previousSummary);
 
     // Pi ignores edits to this one and offers no way to return a replacement.
@@ -155,7 +155,7 @@ export default function (pi: ExtensionAPI) {
 
     const { preparation } = event;
 
-    const masked = structuredClone(preparation.entriesToSummarize).map(
+    const masked = preparation.entriesToSummarize.map(
       (entry) => {
         if (entry.type === "message") {
           return {
