@@ -37,7 +37,9 @@ type Block = Exclude<
   string
 >[number];
 
-// Masks one message, returning a new object and leaving the original untouched.
+/**
+ * Masks one message, returning a new object and leaving the original untouched.
+ */
 function redactAgentMessage(message: AgentMessage): AgentMessage {
   switch (message.role) {
     case "system":
@@ -105,7 +107,7 @@ function redactBashExecutionMessage(
   };
 }
 
-// Branch and compaction summaries both keep their text in `summary`.
+/** Branch and compaction summaries both keep their text in `summary`. */
 function redactSummaryMessage(
   message: CustomAgentMessages["branchSummary" | "compactionSummary"],
 ): CustomAgentMessages["branchSummary" | "compactionSummary"] {
@@ -118,7 +120,7 @@ function maskContent<T extends Block>(content: string | T[]): string | T[] {
     : content.map(maskBlock);
 }
 
-// Images pass through unchanged.
+/** Images pass through unchanged. */
 function maskBlock<T extends Block>(block: T): T {
   switch (block.type) {
     case "text":
@@ -132,7 +134,7 @@ function maskBlock<T extends Block>(block: T): T {
   }
 }
 
-// Masks every string value in a nested structure. Keys are left as they are.
+/** Masks every string value in a nested structure. Keys are left as they are. */
 function maskStrings<T>(value: T): T {
   if (typeof value === "string") return maskText(value) as T;
   if (Array.isArray(value)) return value.map(maskStrings) as T;
@@ -144,7 +146,7 @@ function maskStrings<T>(value: T): T {
   return value;
 }
 
-// Placeholder for plain strings. `undefined` stays `undefined`.
+/** Placeholder for plain strings. `undefined` stays `undefined`. */
 function maskText<T extends string | undefined>(text: T): T {
   return text;
 }
