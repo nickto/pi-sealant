@@ -89,12 +89,12 @@ test("redacts a tool result", async () => {
   });
 });
 
-test("redacts text, thinking and tool call blocks in an assistant message", async () => {
+test("redacts text and tool calls in an assistant message, but not thinking", async () => {
   const result = await redactMessage({
     role: "assistant",
     content: [
       { type: "text", text: `text ${TOKEN}` },
-      { type: "thinking", thinking: `thought ${TOKEN}` },
+      { type: "thinking", thinking: `thought ${TOKEN}`, thinkingSignature: "signature" },
       { type: "toolCall", name: "bash", arguments: { command: `echo ${TOKEN}` } },
     ],
   });
@@ -103,7 +103,7 @@ test("redacts text, thinking and tool call blocks in an assistant message", asyn
     role: "assistant",
     content: [
       { type: "text", text: `text ${REPLACEMENT}` },
-      { type: "thinking", thinking: `thought ${REPLACEMENT}` },
+      { type: "thinking", thinking: `thought ${TOKEN}`, thinkingSignature: "signature" },
       { type: "toolCall", name: "bash", arguments: { command: `echo ${REPLACEMENT}` } },
     ],
   });

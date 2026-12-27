@@ -141,19 +141,21 @@ function addContentStrings(
   }
 }
 
-/** Images pass through unchanged. */
+/** Images and thinking pass through unchanged. */
 function addBlockStrings(block: Block, batch: RedactionBatch): void {
   switch (block.type) {
     case "text":
       batch.add(block, "text");
       break;
-    case "thinking":
-      batch.add(block, "thinking");
-      break;
     case "toolCall":
       addNestedStrings(block.arguments, batch);
       break;
     case "image":
+      break;
+    case "thinking":
+      // Providers may verify `thinkingSignature` against the text, so changing
+      // the text can get the request rejected. A secret in it was already seen,
+      // or made up, by a model.
       break;
     default: {
       // As in `addMessageStrings`.

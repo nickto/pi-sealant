@@ -30,9 +30,9 @@ pi -e npm:pi-sealant
   if it doesn't. Then redacts a fake GitHub token as a test, and shows a warning
   if that fails.
 - **Every agent request** (`context_with_system`): redacts the system prompt and
-  added tools, user and custom messages, tool results, assistant text, thinking
-  and tool-call arguments, bash executions and summaries. The stored session is
-  not changed.
+  added tools, user and custom messages, tool results, assistant text and
+  tool-call arguments, bash executions and summaries. The stored session is not
+  changed.
 - **Compaction** (`session_before_compact`): redacts the history and previous
   summary. Custom `/compact` instructions cannot be rewritten, so if they
   contain a secret, the compaction is cancelled with a warning.
@@ -71,8 +71,11 @@ regex = '''internal-[0-9]{8}'''
 - Only secrets matched by betterleaks' rules are caught. Strings are scanned
   without their object keys, so a rule that needs a key name such as `password`
   may miss a value in tool-call arguments.
-- Not scanned: images, object keys, and anything another extension adds or
-  changes after the scan.
+- Not scanned: images, thinking blocks, object keys, and anything another
+  extension adds or changes after the scan. Thinking is left as is because
+  providers may reject it if it no longer matches its signature. This means that
+  a secret in thinking from before Sealant was installed, or that another
+  provider saw before a switch, is sent.
 
 ### Working bypasses
 
