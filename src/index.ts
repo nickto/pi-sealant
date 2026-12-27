@@ -232,16 +232,7 @@ async function sessionBeforeTreeHook(
         return { ...entry, summary: redactText(entry.summary) };
       }
       if (entry.type === "custom_message") {
-        // The content is either a string or a list of text and image blocks.
-        const content =
-          typeof entry.content === "string"
-            ? redactText(entry.content)
-            : entry.content.map((block) =>
-                block.type === "text"
-                  ? { ...block, text: redactText(block.text) }
-                  : block,
-              );
-        return { ...entry, content };
+        return { ...entry, content: redactContent(entry.content) };
       }
       return entry;
     },
