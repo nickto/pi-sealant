@@ -69,10 +69,16 @@ export function addMessageStrings(message: AgentMessage, batch: RedactionBatch):
     case "assistant":
       addContentStrings(message, batch);
       break;
-    case "bashExecution":
-      batch.add(message, "command");
-      batch.add(message, "output");
+    case "bashExecution": {
+      // Pi includes the last two in the prompt when the output is truncated.
+      // Pi 0.87.0 doesn't declare `fullOutputError`, so widen the type.
+      const bashMessage: typeof message & { fullOutputError?: string } = message;
+      batch.add(bashMessage, "command");
+      batch.add(bashMessage, "output");
+      batch.add(bashMessage, "fullOutputPath");
+      batch.add(bashMessage, "fullOutputError");
       break;
+    }
     case "branchSummary":
     case "compactionSummary":
       batch.add(message, "summary");

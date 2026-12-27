@@ -133,17 +133,21 @@ test("redacts deeply nested tool call arguments and keeps other values", async (
   });
 });
 
-test("redacts the command and output of a bash execution", async () => {
+test("redacts every string of a bash execution that reaches the prompt", async () => {
   const result = await redactMessage({
     role: "bashExecution",
     command: `echo ${TOKEN}`,
     output: `${TOKEN}\n`,
+    fullOutputPath: `/tmp/${TOKEN}.log`,
+    fullOutputError: `could not write ${TOKEN}`,
   });
 
   assert.deepEqual(result, {
     role: "bashExecution",
     command: `echo ${REPLACEMENT}`,
     output: `${REPLACEMENT}\n`,
+    fullOutputPath: `/tmp/${REPLACEMENT}.log`,
+    fullOutputError: `could not write ${REPLACEMENT}`,
   });
 });
 
