@@ -1,6 +1,11 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  # Catches breakage from new Pi releases. Only runs on the default branch.
+  schedule:
+    - cron: "23 6 * * 1" # Mondays, 06:23 UTC
 
 permissions:
   contents: read
