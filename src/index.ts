@@ -8,7 +8,7 @@
  *
  * TODO:
  * - context_with_system fails open: Pi catches errors thrown by the handler and
- *   sends the messages anyway, unmasked if the error came before the splice.
+ *   sends the messages anyway, unredacts if the error came before the splice.
  * - Handle unhandled message roles properly instead of only throwing, e.g.
  *   warn the user that Pi has changed its internals.
  */
@@ -38,7 +38,7 @@ type Block = Exclude<
 >[number];
 
 /**
- * Masks one message, returning a new object and leaving the original untouched.
+ * Redacts one message, returning a new object and leaving the original untouched.
  */
 function redactAgentMessage(message: AgentMessage): AgentMessage {
   switch (message.role) {
@@ -69,32 +69,32 @@ function redactAgentMessage(message: AgentMessage): AgentMessage {
 function redactSystemMessage(message: SystemMessage): SystemMessage {
   return {
     ...message,
-    content: maskContent(message.content),
-    ...(message.sections && { sections: maskStrings(message.sections) }),
+    content: redactContent(message.content),
+    ...(message.sections && { sections: redactStrings(message.sections) }),
     ...(message.toolsAdded && {
-      toolsAdded: maskStrings(message.toolsAdded),
+      toolsAdded: redactStrings(message.toolsAdded),
     }),
   };
 }
 
 function redactUserMessage(message: UserMessage): UserMessage {
-  return { ...message, content: maskContent(message.content) };
+  return { ...message, content: redactContent(message.content) };
 }
 
 function redactCustomMessage(
   message: CustomAgentMessages["custom"],
 ): CustomAgentMessages["custom"] {
-  return { ...message, content: maskContent(message.content) };
+  return { ...message, content: redactContent(message.content) };
 }
 
 function redactToolResultMessage(
   message: ToolResultMessage,
 ): ToolResultMessage {
-  return { ...message, content: message.content.map(maskBlock) };
+  return { ...message, content: message.content.map(redactBlock) };
 }
 
 function redactAssistantMessage(message: AssistantMessage): AssistantMessage {
-  return { ...message, content: message.content.map(maskBlock) };
+  return { ...message, content: message.content.map(redactBlock) };
 }
 
 function redactBashExecutionMessage(
@@ -102,8 +102,8 @@ function redactBashExecutionMessage(
 ): CustomAgentMessages["bashExecution"] {
   return {
     ...message,
-    command: maskText(message.command),
-    output: maskText(message.output),
+    command: redactText(message.command),
+    output: redactText(message.output),
   };
 }
 
@@ -111,43 +111,43 @@ function redactBashExecutionMessage(
 function redactSummaryMessage(
   message: CustomAgentMessages["branchSummary" | "compactionSummary"],
 ): CustomAgentMessages["branchSummary" | "compactionSummary"] {
-  return { ...message, summary: maskText(message.summary) };
+  return { ...message, summary: redactText(message.summary) };
 }
 
-function maskContent<T extends Block>(content: string | T[]): string | T[] {
+function redactContent<T extends Block>(content: string | T[]): string | T[] {
   return typeof content === "string"
-    ? maskText(content)
-    : content.map(maskBlock);
+    ? redactText(content)
+    : content.map(redactBlock);
 }
 
 /** Images pass through unchanged. */
-function maskBlock<T extends Block>(block: T): T {
+function redactBlock<T extends Block>(block: T): T {
   switch (block.type) {
     case "text":
-      return { ...block, text: maskText(block.text) };
+      return { ...block, text: redactText(block.text) };
     case "thinking":
-      return { ...block, thinking: maskText(block.thinking) };
+      return { ...block, thinking: redactText(block.thinking) };
     case "toolCall":
-      return { ...block, arguments: maskStrings(block.arguments) };
+      return { ...block, arguments: redactStrings(block.arguments) };
     default:
       return block;
   }
 }
 
-/** Masks every string value in a nested structure. Keys are left as they are. */
-function maskStrings<T>(value: T): T {
-  if (typeof value === "string") return maskText(value) as T;
-  if (Array.isArray(value)) return value.map(maskStrings) as T;
+/** Redacts every string value in a nested structure. Keys are left as they are. */
+function redactStrings<T>(value: T): T {
+  if (typeof value === "string") return redactText(value) as T;
+  if (Array.isArray(value)) return value.map(redactStrings) as T;
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, maskStrings(item)]),
+      Object.entries(value).map(([key, item]) => [key, redactStrings(item)]),
     ) as T;
   }
   return value;
 }
 
 /** Placeholder for plain strings. `undefined` stays `undefined`. */
-function maskText<T extends string | undefined>(text: T): T {
+function redactText<T extends string | undefined>(text: T): T {
   return text;
 }
 
@@ -171,9 +171,9 @@ async function contextWithSystemHook(
   const { messages } = event;
 
   // No clone needed: Pi already passes a copy to this hook.
-  const masked = messages.map(redactAgentMessage);
+  const redacted = messages.map(redactAgentMessage);
 
-  messages.splice(0, messages.length, ...masked);
+  messages.splice(0, messages.length, ...redacted);
   return undefined;
 }
 
@@ -191,17 +191,17 @@ async function sessionBeforeCompactHook(
   // - event.customInstructions: text after /compact.
   const { preparation } = event;
 
-  // No clone needed: masking returns new objects.
+  // No clone needed: refacting returns new objects.
   preparation.messagesToSummarize = preparation.messagesToSummarize.map(
     redactAgentMessage,
   );
   preparation.turnPrefixMessages = preparation.turnPrefixMessages.map(
     redactAgentMessage,
   );
-  preparation.previousSummary = maskText(preparation.previousSummary);
+  preparation.previousSummary = redactText(preparation.previousSummary);
 
   // Pi ignores edits to this one and offers no way to return a replacement.
-  if (maskText(event.customInstructions) !== event.customInstructions) {
+  if (redactText(event.customInstructions) !== event.customInstructions) {
     return { cancel: true };
   }
 
@@ -220,7 +220,7 @@ async function sessionBeforeTreeHook(
   // - event.preparation.customInstructions: extra summary instructions.
   const { preparation } = event;
 
-  const masked = preparation.entriesToSummarize.map(
+  const redacted = preparation.entriesToSummarize.map(
     (entry) => {
       if (entry.type === "message") {
         return {
@@ -229,16 +229,16 @@ async function sessionBeforeTreeHook(
         };
       }
       if (entry.type === "branch_summary" || entry.type === "compaction") {
-        return { ...entry, summary: maskText(entry.summary) };
+        return { ...entry, summary: redactText(entry.summary) };
       }
       if (entry.type === "custom_message") {
         // The content is either a string or a list of text and image blocks.
         const content =
           typeof entry.content === "string"
-            ? maskText(entry.content)
+            ? redactText(entry.content)
             : entry.content.map((block) =>
                 block.type === "text"
-                  ? { ...block, text: maskText(block.text) }
+                  ? { ...block, text: redactText(block.text) }
                   : block,
               );
         return { ...entry, content };
@@ -251,11 +251,11 @@ async function sessionBeforeTreeHook(
   preparation.entriesToSummarize.splice(
     0,
     preparation.entriesToSummarize.length,
-    ...masked,
+    ...redacted,
   );
 
   // Returned, because Pi doesn't re-read this one from `preparation`.
-  return { customInstructions: maskText(preparation.customInstructions) };
+  return { customInstructions: redactText(preparation.customInstructions) };
 }
 
 export default function (pi: ExtensionAPI) {
