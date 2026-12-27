@@ -18,6 +18,7 @@ import type {
 } from "@earendil-works/pi-agent-core";
 import type {
   AssistantMessage,
+  Message,
   SystemMessage,
   ToolResultMessage,
   UserMessage,
@@ -32,10 +33,11 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-type Block = Exclude<
-  Extract<AgentMessage, { content: unknown }>["content"],
-  string
->[number];
+/**
+ * One element of a message's content array. Pi has this union, but doesn't
+ * export it: see `Content` in `@earendil-works/pi-ai`, `src/utils/text.ts`.
+ */
+type Block = Exclude<Message["content"], string>[number];
 
 /**
  * Redacts one message, returning a new object and leaving the original untouched.
