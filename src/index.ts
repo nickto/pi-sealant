@@ -111,8 +111,6 @@ async function sessionStartHook(
   return undefined;
 }
 
-// Relevant event fields:
-// - event.messages: system prompt and conversation.
 async function contextWithSystemHook(
   event: ContextWithSystemEvent,
   ctx: ExtensionContext,
@@ -120,6 +118,8 @@ async function contextWithSystemHook(
   ctx.ui.notify("context_with_system", "info");
   // ctx.ui.notify(JSON.stringify(event, null, 2), "info");
 
+  // Relevant event fields:
+  // - event.messages: system prompt and conversation.
   const { messages } = event;
 
   // No clone needed: Pi already passes a copy to this hook.
@@ -129,17 +129,18 @@ async function contextWithSystemHook(
   return undefined;
 }
 
-// Relevant event fields:
-// - event.preparation.messagesToSummarize: history being compacted.
-// - event.preparation.turnPrefixMessages: start of a split turn.
-// - event.preparation.previousSummary: summary from the last compaction.
-// - event.customInstructions: text after /compact.
+
 async function sessionBeforeCompactHook(
   event: SessionBeforeCompactEvent,
   ctx: ExtensionContext,
 ) {
   ctx.ui.notify("session_before_compact", "info");
 
+  // Relevant event fields:
+  // - event.preparation.messagesToSummarize: history being compacted.
+  // - event.preparation.turnPrefixMessages: start of a split turn.
+  // - event.preparation.previousSummary: summary from the last compaction.
+  // - event.customInstructions: text after /compact.
   const { preparation } = event;
 
   // No clone needed: masking returns new objects.
@@ -159,15 +160,16 @@ async function sessionBeforeCompactHook(
   return undefined; // Pi runs its own summarizer on the edited preparation.
 }
 
-// Relevant event fields:
-// - event.preparation.entriesToSummarize: entries of the branch being left.
-// - event.preparation.customInstructions: extra summary instructions.
+
 async function sessionBeforeTreeHook(
   event: SessionBeforeTreeEvent,
   ctx: ExtensionContext,
 ) {
   ctx.ui.notify("session_before_tree", "info");
 
+  // Relevant event fields:
+  // - event.preparation.entriesToSummarize: entries of the branch being left.
+  // - event.preparation.customInstructions: extra summary instructions.
   const { preparation } = event;
 
   const masked = preparation.entriesToSummarize.map(
