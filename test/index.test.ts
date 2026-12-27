@@ -260,9 +260,24 @@ const unredactable = { role: "unknown" };
 test("aborts the run if a message cannot be redacted", async () => {
   const spy = abortSpy();
 
-  await hooks.context_with_system({ messages: [unredactable] }, spy);
+  const messages = [{ role: "user", content: `token ${TOKEN}` }, unredactable];
+
+  const result = await hooks.context_with_system({ messages }, spy);
 
   assert.equal(spy.aborted, true);
+  // Only the placeholders, nothing from the original.
+  const { timestamp } = result.messages[0];
+  assert.equal(typeof timestamp, "number");
+  assert.deepEqual(result, {
+    messages: [
+      { role: "system", content: "", timestamp },
+      {
+        role: "user",
+        content: "[sealant: request blocked because secret scanning failed]",
+        timestamp,
+      },
+    ],
+  });
 });
 
 test("aborts and cancels compaction if redaction fails", async () => {

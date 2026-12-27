@@ -129,12 +129,32 @@ async function sessionBeforeTreeHook(
 }
 
 /**
- * Wraps a hook so that, if it throws, the run is aborted and `onFailure` is
- * returned to Pi.
+ * What to send instead of the conversation if it can't be redacted. Pi doesn't
+ * check for an abort before calling the provider, so keeping the original
+ * messages would rely on the provider code alone to stop them.
+ */
+function blockedContext(): Pick<ContextWithSystemEvent, "messages"> {
+  const timestamp = Date.now();
+  return {
+    messages: [
+      // Pi expects a system message first.
+      { role: "system", content: "", timestamp },
+      {
+        role: "user",
+        content: "[sealant: request blocked because secret scanning failed]",
+        timestamp,
+      },
+    ],
+  };
+}
+
+/**
+ * Wraps a hook so that, if it throws, the run is aborted and the result of
+ * `onFailure` is returned to Pi.
  */
 function failClosed<E, R, F>(
   hook: (event: E, ctx: ExtensionContext) => Promise<R>,
-  onFailure: F,
+  onFailure: () => F,
 ) {
   return async (event: E, ctx: ExtensionContext): Promise<R | F> => {
     try {
@@ -144,20 +164,23 @@ function failClosed<E, R, F>(
       ctx.ui.notify(`Sealant aborted, could not redact: ${reason}`, "error");
       ctx.ui.setStatus("sealant", "Sealant: ERROR");
       ctx.abort();
-      return onFailure;
+      return onFailure();
     }
   };
 }
 
 export default function (pi: ExtensionAPI) {
   pi.on("session_start", sessionStartHook);
-  pi.on("context_with_system", failClosed(contextWithSystemHook, undefined));
+  pi.on(
+    "context_with_system",
+    failClosed(contextWithSystemHook, blockedContext),
+  );
   pi.on(
     "session_before_compact",
-    failClosed(sessionBeforeCompactHook, { cancel: true }),
+    failClosed(sessionBeforeCompactHook, () => ({ cancel: true })),
   );
   pi.on(
     "session_before_tree",
-    failClosed(sessionBeforeTreeHook, { cancel: true }),
+    failClosed(sessionBeforeTreeHook, () => ({ cancel: true })),
   );
 }
