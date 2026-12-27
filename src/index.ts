@@ -32,7 +32,12 @@ import {
   type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { redact } from "./betterleaks.ts";
+import {
+  redact,
+  REPLACEMENT,
+  isBetterleaksAvailable,
+  isRedactionWorking,
+} from "./betterleaks.ts";
 
 /**
  * One element of a message's content array. Pi has this union, but doesn't
@@ -154,11 +159,39 @@ function redactString<T extends string | undefined>(text: T): T {
   return (text === undefined ? text : redact(text)) as T;
 }
 
+function runStartupSmokeTest(ctx: ExtensionContext): void {
+  if (!isBetterleaksAvailable()) {
+    ctx.ui.notify(
+      "Sealant is not working: betterleaks not found or not runnable. " +
+        "Pi will be shut down immediately to prevent any leaks. " +
+        "To continue, disable pi-sealant extension and relaunch.",
+      "error",
+    );
+    ctx.ui.setStatus("sealant", undefined); // Clear
+    ctx.ui.setStatus("sealant", "Sealant: ERROR");
+    ctx.shutdown();
+  } else if (!isRedactionWorking()) {
+    // Only warn: we test just a GitHub token, and a user's config may allow
+    // those on purpose.
+    ctx.ui.notify(
+      "Sealant is not working as expected: betterleaks runs but doesn't redact. " +
+        "Check BETTERLEAKS_CONFIG.",
+      "warning",
+    );
+    ctx.ui.setStatus(
+      "sealant",
+      "Sealant: does not pass smoke test, check BETTERLEAKS_CONFIG",
+    );
+  } else {
+    ctx.ui.setStatus("sealant", "Sealant: on");
+  }
+}
+
 async function sessionStartHook(
   _event: SessionStartEvent,
   ctx: ExtensionContext,
 ) {
-  ctx.ui.notify("session_start", "info");
+  runStartupSmokeTest(ctx);
   return undefined;
 }
 
@@ -180,7 +213,6 @@ async function contextWithSystemHook(
   return undefined;
 }
 
-
 async function sessionBeforeCompactHook(
   event: SessionBeforeCompactEvent,
   ctx: ExtensionContext,
@@ -195,12 +227,10 @@ async function sessionBeforeCompactHook(
   const { preparation } = event;
 
   // No clone needed: refacting returns new objects.
-  preparation.messagesToSummarize = preparation.messagesToSummarize.map(
-    redactAgentMessage,
-  );
-  preparation.turnPrefixMessages = preparation.turnPrefixMessages.map(
-    redactAgentMessage,
-  );
+  preparation.messagesToSummarize =
+    preparation.messagesToSummarize.map(redactAgentMessage);
+  preparation.turnPrefixMessages =
+    preparation.turnPrefixMessages.map(redactAgentMessage);
   preparation.previousSummary = redactString(preparation.previousSummary);
 
   // Pi ignores edits to this one and offers no way to return a replacement.
@@ -210,7 +240,6 @@ async function sessionBeforeCompactHook(
 
   return undefined; // Pi runs its own summarizer on the edited preparation.
 }
-
 
 async function sessionBeforeTreeHook(
   event: SessionBeforeTreeEvent,
@@ -223,23 +252,21 @@ async function sessionBeforeTreeHook(
   // - event.preparation.customInstructions: extra summary instructions.
   const { preparation } = event;
 
-  const redacted = preparation.entriesToSummarize.map(
-    (entry) => {
-      if (entry.type === "message") {
-        return {
-          ...entry,
-          message: redactAgentMessage(entry.message),
-        };
-      }
-      if (entry.type === "branch_summary" || entry.type === "compaction") {
-        return { ...entry, summary: redactString(entry.summary) };
-      }
-      if (entry.type === "custom_message") {
-        return { ...entry, content: redactContent(entry.content) };
-      }
-      return entry;
-    },
-  );
+  const redacted = preparation.entriesToSummarize.map((entry) => {
+    if (entry.type === "message") {
+      return {
+        ...entry,
+        message: redactAgentMessage(entry.message),
+      };
+    }
+    if (entry.type === "branch_summary" || entry.type === "compaction") {
+      return { ...entry, summary: redactString(entry.summary) };
+    }
+    if (entry.type === "custom_message") {
+      return { ...entry, content: redactContent(entry.content) };
+    }
+    return entry;
+  });
 
   // Replace the contents, not the array: Pi holds its own reference to it.
   preparation.entriesToSummarize.splice(
