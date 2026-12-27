@@ -26,13 +26,16 @@ pi -e npm:pi-sealant
 
 ## How it works
 
+- **Startup** (`session_start`): checks that betterleaks runs, and shuts Pi down
+  if it doesn't. Then redacts a fake GitHub token as a test, and shows a warning
+  if that fails.
 - **Every agent request** (`context_with_system`): redacts the system prompt and
   added tools, user and custom messages, tool results, assistant text, thinking
   and tool-call arguments, bash executions and summaries. The stored session is
   not changed.
 - **Compaction** (`session_before_compact`): redacts the history and previous
   summary. Custom `/compact` instructions cannot be rewritten, so if they
-  contain a secret, the compaction is cancelled.
+  contain a secret, the compaction is cancelled with a warning.
 - **`/tree` branch summaries** (`session_before_tree`): redacts the entries
   being summarized and the custom instructions.
 
@@ -40,9 +43,11 @@ If a scan fails (betterleaks is missing, errors or takes more than 10 seconds),
 Sealant shows an error and aborts the run; compaction and branch summaries are
 also cancelled. The unredacted text is not sent.
 
-Secrets become `[REDACTED]`. Every string is scanned again on each request, with
-one `betterleaks` process per string, so long sessions get slower. For now, each
-hook also shows a notification with its name.
+Secrets become `[REDACTED]`. Everything is scanned again on each request. To keep
+this fast, the strings are joined with a delimiter and scanned by a single
+`betterleaks` process, then split again. If they can't be split reliably (a string
+already contains the delimiter, or a match spans several strings), each string is
+scanned by its own process, which is much slower in long sessions.
 
 ## Configuration
 
@@ -63,9 +68,9 @@ regex = '''internal-[0-9]{8}'''
 
 ## Limitations
 
-- Only secrets matched by betterleaks' rules are caught. Each string is scanned
-  on its own, so a rule that needs a key name such as `password` may miss a
-  value in tool-call arguments.
+- Only secrets matched by betterleaks' rules are caught. Strings are scanned
+  without their object keys, so a rule that needs a key name such as `password`
+  may miss a value in tool-call arguments.
 - Not scanned: images, object keys, and anything another extension adds or
   changes after the scan.
 
