@@ -70,9 +70,9 @@ function redactSystemMessage(message: SystemMessage): SystemMessage {
   return {
     ...message,
     content: redactContent(message.content),
-    ...(message.sections && { sections: redactStrings(message.sections) }),
+    ...(message.sections && { sections: redactNested(message.sections) }),
     ...(message.toolsAdded && {
-      toolsAdded: redactStrings(message.toolsAdded),
+      toolsAdded: redactNested(message.toolsAdded),
     }),
   };
 }
@@ -102,8 +102,8 @@ function redactBashExecutionMessage(
 ): CustomAgentMessages["bashExecution"] {
   return {
     ...message,
-    command: redactText(message.command),
-    output: redactText(message.output),
+    command: redactString(message.command),
+    output: redactString(message.output),
   };
 }
 
@@ -111,12 +111,12 @@ function redactBashExecutionMessage(
 function redactSummaryMessage(
   message: CustomAgentMessages["branchSummary" | "compactionSummary"],
 ): CustomAgentMessages["branchSummary" | "compactionSummary"] {
-  return { ...message, summary: redactText(message.summary) };
+  return { ...message, summary: redactString(message.summary) };
 }
 
 function redactContent<T extends Block>(content: string | T[]): string | T[] {
   return typeof content === "string"
-    ? redactText(content)
+    ? redactString(content)
     : content.map(redactBlock);
 }
 
@@ -124,30 +124,30 @@ function redactContent<T extends Block>(content: string | T[]): string | T[] {
 function redactBlock<T extends Block>(block: T): T {
   switch (block.type) {
     case "text":
-      return { ...block, text: redactText(block.text) };
+      return { ...block, text: redactString(block.text) };
     case "thinking":
-      return { ...block, thinking: redactText(block.thinking) };
+      return { ...block, thinking: redactString(block.thinking) };
     case "toolCall":
-      return { ...block, arguments: redactStrings(block.arguments) };
+      return { ...block, arguments: redactNested(block.arguments) };
     default:
       return block;
   }
 }
 
 /** Redacts every string value in a nested structure. Keys are left as they are. */
-function redactStrings<T>(value: T): T {
-  if (typeof value === "string") return redactText(value) as T;
-  if (Array.isArray(value)) return value.map(redactStrings) as T;
+function redactNested<T>(value: T): T {
+  if (typeof value === "string") return redactString(value) as T;
+  if (Array.isArray(value)) return value.map(redactNested) as T;
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, redactStrings(item)]),
+      Object.entries(value).map(([key, item]) => [key, redactNested(item)]),
     ) as T;
   }
   return value;
 }
 
 /** Placeholder for plain strings. `undefined` stays `undefined`. */
-function redactText<T extends string | undefined>(text: T): T {
+function redactString<T extends string | undefined>(text: T): T {
   return text;
 }
 
@@ -198,10 +198,10 @@ async function sessionBeforeCompactHook(
   preparation.turnPrefixMessages = preparation.turnPrefixMessages.map(
     redactAgentMessage,
   );
-  preparation.previousSummary = redactText(preparation.previousSummary);
+  preparation.previousSummary = redactString(preparation.previousSummary);
 
   // Pi ignores edits to this one and offers no way to return a replacement.
-  if (redactText(event.customInstructions) !== event.customInstructions) {
+  if (redactString(event.customInstructions) !== event.customInstructions) {
     return { cancel: true };
   }
 
@@ -229,7 +229,7 @@ async function sessionBeforeTreeHook(
         };
       }
       if (entry.type === "branch_summary" || entry.type === "compaction") {
-        return { ...entry, summary: redactText(entry.summary) };
+        return { ...entry, summary: redactString(entry.summary) };
       }
       if (entry.type === "custom_message") {
         return { ...entry, content: redactContent(entry.content) };
@@ -246,7 +246,7 @@ async function sessionBeforeTreeHook(
   );
 
   // Returned, because Pi doesn't re-read this one from `preparation`.
-  return { customInstructions: redactText(preparation.customInstructions) };
+  return { customInstructions: redactString(preparation.customInstructions) };
 }
 
 export default function (pi: ExtensionAPI) {
