@@ -12,7 +12,8 @@
     "url": "git+https://github.com/nickto/pi-sealant.git"
   },
   "files": [
-    "src"
+    "src",
+    "CHANGELOG.md"
   ],
   "pi": {
     "extensions": [

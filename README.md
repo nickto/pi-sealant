@@ -9,9 +9,6 @@ It is deliberately just a thin wrapper around betterleaks. It catches secrets
 that end up in the context by accident; it will not stop a model that is trying
 to get around it.
 
-> [!WARNING]
-> Work in progress: the extension is being rewritten.
-
 ## Install
 
 Requires Pi 0.87.0 or newer, and
