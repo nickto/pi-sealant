@@ -12,7 +12,7 @@ extension({
   on: (name: string, hook: unknown) => (hooks[name] = hook),
 } as any);
 
-const ctx = { ui: { notify: () => {} } };
+const ctx = { ui: { notify: () => {}, setStatus: () => {} } };
 
 /** Runs one message through the context hook and returns what would be sent. */
 async function redactMessage(message: object) {
