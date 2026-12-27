@@ -344,3 +344,23 @@ test("aborts and cancels the branch summary on an unknown entry", async () => {
   assert.deepEqual(result, { cancel: true });
   assert.equal(spy.aborted, true);
 });
+
+// Status
+
+test("shows a status while scanning, then restores the previous one", async () => {
+  const statuses: string[] = [];
+  const ui = {
+    notify: () => {},
+    setStatus: (_key: string, text: string) => statuses.push(text),
+  };
+  const uiCtx = { hasUI: true, ui, abort: () => {} };
+  await hooks.session_start({}, uiCtx);
+
+  await hooks.context_with_system({ messages: [] }, uiCtx);
+  assert.deepEqual(statuses, ["Sealant: on", "Sealant: scanning…", "Sealant: on"]);
+
+  statuses.length = 0;
+  await hooks.context_with_system({ messages: [unredactable] }, uiCtx);
+  assert.equal(statuses[0], "Sealant: scanning…");
+  assert.equal(statuses.at(-1), "Sealant: ERROR");
+});

@@ -28,6 +28,28 @@ import {
   redactString,
 } from "./redaction.ts";
 
+// Pi draws at most this long after a status change (`MAX_RENDER_INTERVAL_MS` in
+// pi-tui), plus some slack.
+const RENDER_WAIT_MS = 120;
+
+// The status to go back to after a scan.
+let status: string | undefined;
+
+function setStatus(ctx: ExtensionContext, text: string): void {
+  status = text;
+  ctx.ui.setStatus("sealant", text);
+}
+
+/**
+ * Shows that a scan is running, until `failClosed` restores the status. Scans
+ * block Pi's UI, so this waits for the status to be drawn first.
+ */
+async function showScanning(ctx: ExtensionContext): Promise<void> {
+  if (!ctx.hasUI) return;
+  ctx.ui.setStatus("sealant", "Sealant: scanning…");
+  await new Promise((resolve) => setTimeout(resolve, RENDER_WAIT_MS));
+}
+
 function runStartupSmokeTest(ctx: ExtensionContext): void {
   if (!isBetterleaksAvailable()) {
     ctx.ui.notify(
@@ -36,8 +58,7 @@ function runStartupSmokeTest(ctx: ExtensionContext): void {
         "To continue, disable pi-sealant extension and relaunch.",
       "error",
     );
-    ctx.ui.setStatus("sealant", undefined); // Clear
-    ctx.ui.setStatus("sealant", "Sealant: ERROR");
+    setStatus(ctx, "Sealant: ERROR");
     ctx.shutdown();
   } else if (!isRedactionWorking()) {
     // Only warn: we test just a GitHub token, and a user's config may allow
@@ -47,12 +68,12 @@ function runStartupSmokeTest(ctx: ExtensionContext): void {
         "Check BETTERLEAKS_CONFIG.",
       "warning",
     );
-    ctx.ui.setStatus(
-      "sealant",
+    setStatus(
+      ctx,
       "Sealant: does not pass smoke test, check BETTERLEAKS_CONFIG",
     );
   } else {
-    ctx.ui.setStatus("sealant", "Sealant: on");
+    setStatus(ctx, "Sealant: on");
   }
 }
 
@@ -70,6 +91,7 @@ async function contextWithSystemHook(
 ) {
   // Relevant event fields:
   // - event.messages: system prompt and conversation.
+  await showScanning(ctx);
   return { messages: redactList(event.messages, addMessageStrings) };
 }
 
@@ -83,6 +105,8 @@ async function sessionBeforeCompactHook(
   // - event.preparation.previousSummary: summary from the last compaction.
   // - event.customInstructions: text after /compact.
   const { preparation } = event;
+
+  await showScanning(ctx);
 
   preparation.messagesToSummarize = redactList(
     preparation.messagesToSummarize,
@@ -119,6 +143,8 @@ async function sessionBeforeTreeHook(
   // Pi fires this on every navigation. Without a summary, nothing is sent.
   if (!preparation.userWantsSummary) return undefined;
 
+  await showScanning(ctx);
+
   const redacted = redactList(preparation.entriesToSummarize, addEntryStrings);
 
   // Replace the contents, not the array: Pi holds its own reference to it.
@@ -154,7 +180,7 @@ function blockedContext(): Pick<ContextWithSystemEvent, "messages"> {
 
 /**
  * Wraps a hook so that, if it throws, the run is aborted and the result of
- * `onFailure` is returned to Pi.
+ * `onFailure` is returned to Pi. Also restores the status after the scan.
  */
 function failClosed<E, R, F>(
   hook: (event: E, ctx: ExtensionContext) => Promise<R>,
@@ -166,9 +192,11 @@ function failClosed<E, R, F>(
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(`Sealant aborted, could not redact: ${reason}`, "error");
-      ctx.ui.setStatus("sealant", "Sealant: ERROR");
+      setStatus(ctx, "Sealant: ERROR");
       ctx.abort();
       return onFailure();
+    } finally {
+      ctx.ui.setStatus("sealant", status); // Clears "scanning…".
     }
   };
 }
