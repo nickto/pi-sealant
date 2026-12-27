@@ -3,6 +3,13 @@
 Notable changes for users of pi-sealant. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.1]
+
+### Fixed
+
+- `typebox`, which Sealant imports and Pi provides, is now declared as a peer
+  dependency. Redaction works the same as before.
+
 ## [0.2.0]
 
 Sealant has been rewritten from scratch. Installation and configuration stay the
@@ -52,4 +59,5 @@ Both only affect the status line, not what is redacted:
 - Text cut off in the middle of an emoji, such as truncated output, is counted as
   a redacted secret.
 
-[0.2.0]: https://github.com/nickto/pi-sealant/compare/v0.1.3...0.2.0
+[0.2.1]: https://github.com/nickto/pi-sealant/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/nickto/pi-sealant/compare/v0.1.3...v0.2.0

@@ -25,12 +25,14 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": ">=0.87.0"
+    "@earendil-works/pi-coding-agent": ">=0.87.0",
+    "typebox": "*"
   },
   "devDependencies": {
     "@earendil-works/pi-agent-core": "*",
     "@earendil-works/pi-coding-agent": "*",
     "@types/node": "^26.6.12",
+    "typebox": "*",
     "typescript": "^7.1.2"
   }
 }

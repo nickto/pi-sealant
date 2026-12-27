@@ -31,10 +31,13 @@ jobs:
           mkdir "$RUNNER_TEMP/betterleaks"
           tar -xzf "$RUNNER_TEMP/betterleaks.tar.gz" -C "$RUNNER_TEMP/betterleaks" betterleaks
           echo "$RUNNER_TEMP/betterleaks" >> "$GITHUB_PATH"
-      # No lockfile on purpose. The version argument overrides the "*" devDependency.
+      # No lockfile on purpose. The version arguments override the "*" devDependencies.
+      # Both Pi packages must be the same version, or their types don't match.
       - name: Install dependencies
         run: |
-          npm install --ignore-scripts --no-package-lock --no-save @earendil-works/pi-coding-agent@${{ matrix.pi }}
+          npm install --ignore-scripts --no-package-lock --no-save \
+            @earendil-works/pi-coding-agent@${{ matrix.pi }} \
+            @earendil-works/pi-agent-core@${{ matrix.pi }}
           npm ls @earendil-works/pi-coding-agent
       - run: npm run typecheck
       - run: npm test
