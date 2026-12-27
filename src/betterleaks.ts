@@ -2,6 +2,35 @@ import { execFileSync } from "node:child_process";
 
 export const REPLACEMENT = "[REDACTED]";
 
+/** Whether the betterleaks CLI can be run. */
+export function isBetterleaksAvailable(): boolean {
+  try {
+    execFileSync("betterleaks", ["--version"], {
+      stdio: "ignore",
+      timeout: 10_000,
+      killSignal: "SIGKILL",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `redact` removes a known fake secret. Catches a misconfiguration, such
+ * as BETTERLEAKS_CONFIG pointing at a config that misses it.
+ */
+export function isRedactionWorking(): boolean {
+  // A fake GitHub token, split so that secret scanners don't flag this file.
+  const fakeToken = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5";
+  try {
+    const redacted = redact(`sealant test with fake token ${fakeToken}.`);
+    return redacted === `sealant test with fake token ${REPLACEMENT}.`;
+  } catch {
+    return false;
+  }
+}
+
 /** betterleaks could not redact. The underlying error is in `cause`. */
 export class BetterleaksError extends Error {
   override name = "BetterleaksError";
