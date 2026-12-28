@@ -32,6 +32,9 @@ import {
 // pi-tui), plus some slack.
 const RENDER_WAIT_MS = 120;
 
+const STATUS_PREFIX = "🪠 sealant:";
+const STATUS_ON = `${STATUS_PREFIX} on`;
+
 // The status to go back to after a scan.
 let status: string | undefined;
 
@@ -46,10 +49,17 @@ function setStatus(ctx: ExtensionContext, text: string): void {
 }
 
 function showStatus(ctx: ExtensionContext): void {
-  const noun = lastRedactedCount === 1 ? "secret" : "secrets";
-  const suffix =
-    lastRedactedCount > 0 ? `, ${lastRedactedCount} ${noun} redacted` : "";
-  ctx.ui.setStatus("sealant", status && status + suffix);
+  let text = status;
+  if (text && lastRedactedCount > 0) {
+    const noun = lastRedactedCount === 1 ? "secret" : "secrets";
+    const redacted = `${lastRedactedCount} ${noun} redacted`;
+    // The count alone shows that Sealant is on.
+    text =
+      text === STATUS_ON
+        ? `${STATUS_PREFIX} ${redacted}`
+        : `${text}, ${redacted}`;
+  }
+  ctx.ui.setStatus("sealant", text);
 }
 
 /**
@@ -58,7 +68,7 @@ function showStatus(ctx: ExtensionContext): void {
  */
 async function showScanning(ctx: ExtensionContext): Promise<void> {
   if (!ctx.hasUI) return;
-  ctx.ui.setStatus("sealant", "Sealant: scanning…");
+  ctx.ui.setStatus("sealant", "🪠 sealant: scanning…");
   await new Promise((resolve) => setTimeout(resolve, RENDER_WAIT_MS));
 }
 
@@ -70,7 +80,7 @@ function runStartupSmokeTest(ctx: ExtensionContext): void {
         "To continue, disable pi-sealant extension and relaunch.",
       "error",
     );
-    setStatus(ctx, "Sealant: ERROR");
+    setStatus(ctx, "🪠 sealant: ERROR");
     ctx.shutdown();
   } else if (!isRedactionWorking()) {
     // Only warn: we test just a GitHub token, and a user's config may allow
@@ -82,10 +92,10 @@ function runStartupSmokeTest(ctx: ExtensionContext): void {
     );
     setStatus(
       ctx,
-      "Sealant: does not pass smoke test, check BETTERLEAKS_CONFIG",
+      "🪠 sealant: does not pass smoke test, check BETTERLEAKS_CONFIG",
     );
   } else {
-    setStatus(ctx, "Sealant: on");
+    setStatus(ctx, STATUS_ON);
   }
 }
 
@@ -212,7 +222,7 @@ function failClosed<E, R, F>(
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(`Sealant aborted, could not redact: ${reason}`, "error");
-      setStatus(ctx, "Sealant: ERROR");
+      setStatus(ctx, "🪠 sealant: ERROR");
       ctx.abort();
       return onFailure();
     } finally {

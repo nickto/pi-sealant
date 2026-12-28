@@ -1,4 +1,4 @@
-# pi-sealant
+# 🪠 pi-sealant
 
 A minimal [Pi](https://github.com/earendil-works/pi) extension that scans the
 system prompt, messages and tool output with

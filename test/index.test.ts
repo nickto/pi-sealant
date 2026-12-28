@@ -357,12 +357,12 @@ test("shows a status while scanning, then restores the previous one", async () =
   await hooks.session_start({}, uiCtx);
 
   await hooks.context_with_system({ messages: [] }, uiCtx);
-  assert.deepEqual(statuses, ["Sealant: on", "Sealant: scanning…", "Sealant: on"]);
+  assert.deepEqual(statuses, ["🪠 sealant: on", "🪠 sealant: scanning…", "🪠 sealant: on"]);
 
   statuses.length = 0;
   await hooks.context_with_system({ messages: [unredactable] }, uiCtx);
-  assert.equal(statuses[0], "Sealant: scanning…");
-  assert.equal(statuses.at(-1), "Sealant: ERROR");
+  assert.equal(statuses[0], "🪠 sealant: scanning…");
+  assert.equal(statuses.at(-1), "🪠 sealant: ERROR");
 });
 
 test("shows how many secrets were redacted in the last request", async () => {
@@ -380,12 +380,12 @@ test("shows how many secrets were redacted in the last request", async () => {
   // The same conversation again doesn't add up.
   for (let i = 0; i < 2; i++) {
     await hooks.context_with_system({ messages: [secret, harmless, secret] }, uiCtx);
-    assert.equal(shown, "Sealant: on, 4 secrets redacted");
+    assert.equal(shown, "🪠 sealant: 4 secrets redacted");
   }
 
   await hooks.context_with_system({ messages: [single] }, uiCtx);
-  assert.equal(shown, "Sealant: on, 1 secret redacted");
+  assert.equal(shown, "🪠 sealant: 1 secret redacted");
 
   await hooks.context_with_system({ messages: [harmless] }, uiCtx);
-  assert.equal(shown, "Sealant: on");
+  assert.equal(shown, "🪠 sealant: on");
 });
